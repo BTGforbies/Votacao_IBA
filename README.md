@@ -11,7 +11,7 @@ Sem as credenciais públicas do Supabase, o site exibe **Votação em preparaç�
 ## Configurar a votação
 
 1. Crie um projeto no plano Free do [Supabase](https://supabase.com/dashboard). Não é necessário contratar um plano pago para esta implementação; respeite os limites do serviço.
-2. No SQL Editor desse projeto, execute [backend/setup.sql](backend/setup.sql). As tabelas ficam privadas; o site só pode chamar a função de envio.
+2. No SQL Editor desse projeto, execute [backend/setup.sql](backend/setup.sql). As tabelas ficam privadas; o site só pode chamar a função de envio. Em seguida, execute [backend/verify.sql](backend/verify.sql) para verificar permissões, validação, reenvio e encerramento. Os dados usados nessa verificação são desfeitos automaticamente.
 3. Em `assets/config.js`, informe `supabaseUrl` com a URL HTTPS do projeto e `supabaseKey` com a chave **publishable** ou **anon**. Essas duas informações são públicas. Nunca inclua uma chave `service_role`, `sb_secret_...`, token de administração ou senha no repositório.
 4. Mantenha `demo: false`. Para abrir a eleição, execute no SQL Editor:
 
