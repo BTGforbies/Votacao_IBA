@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#100a0a">
+  <meta name="color-scheme" content="dark">
+  <meta name="description" content="Escolha os destaques nas nove categorias da noite de gala Melhores do Ano.">
+  <title>Melhores do Ano | Votação IBA</title>
+  <link rel="stylesheet" href="./assets/styles.css">
+  <script type="module" src="./assets/app.js"></script>
+</head>
+<body>
+<main>
+  <header>
+    <div class="eyebrow">Uma noite de celebração</div>
+    <h1>Melhores<span>DO ANO</span></h1>
+    <div class="eyebrow">✦ &nbsp; Noite de gala &nbsp; ✦</div>
+    <div class="rule"></div>
+    <div class="details"><span>11 de dezembro</span><span>20h</span></div>
+    <div class="badge" id="mode">Votação em preparação</div>
+  </header>
+  <p class="notice" id="mode-note" role="status">Estamos preparando a votação. Aguarde a liberação da organização.</p>
+  <p class="error" id="storage-note" role="status" hidden></p>
+  <section class="panel" id="ballot" hidden aria-labelledby="category">
+    <div class="step-label" id="counter"></div>
+    <div class="progress-track" role="progressbar" aria-label="Progresso da votação" aria-valuemin="0" aria-valuemax="9" aria-valuenow="0" id="progress"><div class="progress-fill" id="fill"></div></div>
+    <h2 id="category" tabindex="-1"></h2>
+    <p>Escolha um indicado por categoria.</p>
+    <form id="ballot-form">
+      <div id="choices" role="radiogroup" aria-labelledby="category" aria-required="true" aria-describedby="vote-error"></div>
+      <div class="actions"><button type="button" class="secondary" id="back">Voltar</button><button type="submit" class="primary" id="next">Continuar</button></div>
+      <p class="error" id="vote-error" role="alert"></p>
+    </form>
+    <p class="note">Você poderá revisar todas as escolhas antes de enviar.</p>
+  </section>
+  <section class="panel" id="review" hidden aria-labelledby="review-heading">
+    <div class="step-label">Revisão final</div>
+    <h2 tabindex="-1" id="review-heading">Confira suas escolhas</h2>
+    <p>Toque em uma categoria para alterar seu voto.</p>
+    <ul class="review-list" id="review-list"></ul>
+    <div class="actions"><button type="button" class="secondary" id="edit">Voltar</button><button type="button" class="primary" id="confirm">Enviar votos</button></div>
+    <p class="error" id="send-error" role="alert"></p>
+    <p class="note" id="send-note">Seus votos serão registrados juntos, uma única vez neste navegador.</p>
+  </section>
+  <section class="panel done" id="done" hidden aria-labelledby="done-heading">
+    <div class="done-icon" aria-hidden="true">✓</div>
+    <h2 id="done-heading" tabindex="-1">Votos registrados!</h2>
+    <p id="done-message">Obrigado por participar da nossa noite de gala.</p>
+    <p class="receipt" id="receipt"></p>
+    <button class="primary" id="restart" type="button" hidden>Experimentar novamente</button>
+  </section>
+  <noscript><section class="panel"><h2>Ative o JavaScript</h2><p>A votação precisa do JavaScript do navegador para mostrar os indicados e enviar suas escolhas.</p></section></noscript>
+  <footer>✦ &nbsp; MELHORES DO ANO · IBA &nbsp; ✦</footer>
+</main>
+</body>
+</html>
