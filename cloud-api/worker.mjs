@@ -1,6 +1,7 @@
 import { categories } from './categories.js';
 
 const encoder = new TextEncoder();
+const initializedDatabases = new WeakMap();
 const electionId = 'iba-melhores-do-ano-2026';
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const hex = (bytes) => Array.from(new Uint8Array(bytes), (byte) => byte.toString(16).padStart(2, '0')).join('');
@@ -49,17 +50,31 @@ async function getStatus(db) {
 }
 
 async function getDashboard(db) {
-  const [state, total, counts] = await db.batch([
+  const results = await db.batch([
+    ...summaryStatements(db),
     db.prepare('SELECT is_open, closed_at FROM elections WHERE id = ?').bind(electionId),
-    db.prepare('SELECT count(*) AS total FROM ballots WHERE election_id = ?').bind(electionId),
-    db.prepare('SELECT CAST(j.key AS INTEGER) AS category_index, CAST(j.value AS INTEGER) AS nominee_index, count(*) AS votes FROM ballots b, json_each(b.choices) j WHERE b.election_id = ? GROUP BY j.key, j.value').bind(electionId),
+    db.prepare('SELECT total_ballots AS total FROM vote_totals WHERE election_id = ?').bind(electionId),
+    db.prepare('SELECT category_index, nominee_index, votes FROM vote_counts WHERE election_id = ?').bind(electionId),
   ]);
+  const [state, total, counts] = results.slice(-3);
   const score = new Map(counts.results.map((row) => [`${row.category_index}:${row.nominee_index}`, row.votes]));
   return {
     election_id: electionId, is_open: Boolean(state.results[0].is_open), closed_at: state.results[0].closed_at,
-    total_ballots: total.results[0].total,
+    total_ballots: total.results[0]?.total || 0,
     results: categories.flatMap((category, i) => category.nominees.map((_, j) => ({ category_index: i, nominee_index: j, votes: score.get(`${i}:${j}`) || 0 }))),
   };
+}
+
+function summaryStatements(db, ballotId) {
+  const filter = ballotId ? ' AND b.id = ?' : '';
+  const bindings = ballotId ? [electionId, ballotId] : [electionId];
+  // Os três comandos sempre rodam juntos em batch(): cada rodada entra na apuração uma vez.
+  // O índice de pendências também incorpora os votos anteriores à migração, sem recontagem periódica.
+  return [
+    db.prepare(`INSERT INTO vote_totals(election_id, total_ballots) SELECT b.election_id, count(*) FROM ballots b WHERE b.election_id = ? AND b.summary_applied = 0${filter} GROUP BY b.election_id ON CONFLICT(election_id) DO UPDATE SET total_ballots = total_ballots + excluded.total_ballots`).bind(...bindings),
+    db.prepare(`INSERT INTO vote_counts(election_id, category_index, nominee_index, votes) SELECT b.election_id, CAST(j.key AS INTEGER), CAST(j.value AS INTEGER), count(*) FROM ballots b, json_each(b.choices) j WHERE b.election_id = ? AND b.summary_applied = 0${filter} GROUP BY b.election_id, j.key, j.value ON CONFLICT(election_id, category_index, nominee_index) DO UPDATE SET votes = votes + excluded.votes`).bind(...bindings),
+    db.prepare(`UPDATE ballots AS b SET summary_applied = 1 WHERE b.election_id = ? AND b.summary_applied = 0${filter}`).bind(...bindings),
+  ];
 }
 
 export default {
@@ -81,7 +96,13 @@ export default {
       if (request.method === 'POST' && !origin) return respond(403, { message: 'Origem não autorizada.' });
       if (!env.DB) throw failure('O banco de votos está indisponível.', 503);
       const db = env.DB.withSession ? env.DB.withSession('first-primary') : env.DB;
-      await db.prepare('INSERT OR IGNORE INTO elections(id, is_open) VALUES (?, ?)').bind(electionId, env.INITIAL_OPEN === 'false' ? 0 : 1).run();
+      let initialization = initializedDatabases.get(env.DB);
+      if (!initialization) {
+        initialization = db.prepare('INSERT OR IGNORE INTO elections(id, is_open) VALUES (?, ?)').bind(electionId, env.INITIAL_OPEN === 'false' ? 0 : 1).run();
+        initializedDatabases.set(env.DB, initialization);
+        initialization.catch(() => initializedDatabases.delete(env.DB));
+      }
+      await initialization;
 
       if (url.pathname === '/api/status' && request.method === 'GET') return respond(200, await getStatus(db));
       if (url.pathname === '/api/ballots' && request.method === 'POST') {
@@ -90,7 +111,11 @@ export default {
         const serialized = JSON.stringify(choices);
         const submittedAt = new Date().toISOString();
         // Condição e gravação no mesmo comando: o encerramento vale mesmo com envios simultâneos.
-        const inserted = await db.prepare('INSERT INTO ballots(id, election_id, choices, submitted_at) SELECT ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM elections WHERE id = ? AND is_open = 1) ON CONFLICT(id) DO NOTHING RETURNING id, submitted_at').bind(id, electionId, serialized, submittedAt, electionId).first();
+        const savedBatch = await db.batch([
+          db.prepare('INSERT INTO ballots(id, election_id, choices, submitted_at) SELECT ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM elections WHERE id = ? AND is_open = 1) ON CONFLICT(id) DO NOTHING RETURNING id, submitted_at').bind(id, electionId, serialized, submittedAt, electionId),
+          ...summaryStatements(db, id),
+        ]);
+        const inserted = savedBatch[0].results[0];
         if (inserted) return respond(201, { receipt: inserted.id, submitted_at: inserted.submitted_at });
         const saved = await db.prepare('SELECT * FROM ballots WHERE id = ?').bind(id).first();
         if (saved) {

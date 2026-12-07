@@ -16,9 +16,9 @@ O diretório `cloud-api/` contém o código, a configuração e as migrações d
 
 Entre com o usuário `admin` e a senha entregue à organização. No computador usado para configurar o projeto, ela fica no arquivo privado `.data/acesso-admin.txt`. A senha não está no GitHub; o serviço usa um verificador de senha configurado como segredo de hospedagem.
 
-O painel atualiza a cada cinco segundos e mostra votações recebidas, votos por categoria, líderes e empates. Categorias sem votos exibem que aguardam participação. O acesso online utiliza uma sessão temporária mantida somente na memória da página. Recarregar o painel exige novo login. O botão Sair invalida a sessão no servidor.
+O painel atualiza a cada cinco segundos e mostra rodadas recebidas, votos por categoria, líderes e empates. A contagem é mantida incrementalmente no banco: consultar o painel não exige reler todas as participações. Categorias sem votos exibem que aguardam participação. O acesso online utiliza uma sessão temporária mantida somente na memória da página. Recarregar o painel exige novo login. O botão Sair invalida a sessão no servidor.
 
-**Encerrar votação** pede confirmação e bloqueia novos votos no banco. A classificação e o total recebido são preservados, e o painel continua disponível com o resultado final. A página de votação consulta o estado a cada 15 segundos e ao voltar para a aba; o servidor recusa imediatamente qualquer envio após o encerramento, mesmo que a tela ainda não tenha atualizado.
+**Encerrar votação** pede confirmação e bloqueia novos votos no banco. A classificação e o total recebido são preservados, e o painel continua disponível com o resultado final. Durante uma rodada, a página consulta o estado a cada 60 segundos e ao voltar para a aba. Antes de começar outra rodada, ela confirma novamente se a votação está aberta. O servidor recusa imediatamente qualquer envio após o encerramento, mesmo que a tela ainda não tenha atualizado.
 
 Não há botão para reabrir a eleição ou apagar votos. Alterações de manutenção devem ser feitas pelo responsável pela hospedagem, sem remover dados já coletados.
 
@@ -26,7 +26,13 @@ Não há botão para reabrir a eleição ou apagar votos. Alterações de manute
 
 Cada votação recebida contém exatamente uma escolha em cada uma das nove categorias. Os votos são gravados juntos. Repetir o mesmo envio retorna o comprovante original e não duplica a contagem. Não altere a ordem das categorias ou indicados durante a coleta.
 
-O identificador fica no navegador. Isso evita repetição acidental no mesmo navegador, mas não garante um voto por pessoa: limpar os dados ou usar outro aparelho permite outra participação. O projeto não coleta nome, e-mail ou telefone dos participantes.
+As participações são livres: a mesma pessoa pode concluir quantas rodadas quiser, sem sair do navegador. Após o comprovante, **Votar novamente** inicia uma nova rodada com as escolhas vazias. O identificador muda a cada nova rodada; tentar novamente um envio cuja resposta se perdeu mantém o identificador anterior e não soma uma rodada por acidente. O projeto não coleta nome, e-mail ou telefone dos participantes.
+
+## Capacidade e tráfego
+
+A interface é distribuída pelo GitHub Pages; a gravação fica no serviço online com D1. As telas não dependem de um computador ligado. As consultas públicas periódicas foram reduzidas e o painel lê totais acumulados, com incorporação automática das participações anteriores à migração.
+
+Os testes isolados verificam 1.000 rodadas, incluindo envios concorrentes, reenvios e contagens por categoria. Esse teste valida a gravação e a apuração; não equivale a um teste com 1.000 usuários reais simultâneos na hospedagem. Participações sem limite por pessoa não significam capacidade física ou cotas ilimitadas do provedor. O plano e as cotas da hospedagem Sites precisam ser confirmados antes de prometer capacidade sustentada específica.
 
 ## Publicação da interface
 
@@ -47,4 +53,4 @@ node --test tests/server.test.mjs tests/cloud-api.test.mjs
 node tests/smoke.mjs
 ```
 
-Os testes usam bancos temporários e APIs de ensaio. Verificam gravação, reenvio, validação, permissões, CORS, login, contagem, encerramento, progresso, revisão, empates, falhas e layout em celular. Não criam votos na eleição em uso. `BROWSER_PATH` permite indicar outro navegador.
+Os testes usam bancos temporários e APIs de ensaio. Verificam múltiplas rodadas no mesmo navegador, 1.000 participações, reenvio, migração das contagens anteriores, validação, permissões, CORS, login, contagem, encerramento, progresso, revisão, empates, falhas e layout em celular. Não criam votos na votação em uso. `BROWSER_PATH` permite indicar outro navegador.

@@ -17,6 +17,7 @@ const key = `${config.electionId}:${demo ? 'demo' : 'live'}:v1`;
 let storageAvailable = true;
 let sending = false;
 let editing = false;
+let votingOpen = null;
 let state = { votes: categories.map(() => null), step: 0, id: newBallotId(), receipt: null };
 
 const validVotes = (votes) => Array.isArray(votes) && votes.length === categories.length && votes.every((v, i) => v === null || (Number.isInteger(v) && v >= 0 && v < categories[i].nominees.length));
@@ -107,9 +108,12 @@ function renderDone(focus = true) {
   $('done-heading').textContent = demo ? 'Demonstração concluída!' : 'Votos registrados!';
   $('done-message').textContent = demo
     ? 'Você experimentou todas as etapas. Nenhum voto oficial foi enviado ou contabilizado.'
-    : 'Obrigado por participar! Sua votação já foi recebida e não pode ser alterada neste navegador.';
+    : votingOpen === false
+      ? 'Seus votos foram registrados. A votação foi encerrada pela organização. Obrigado por participar!'
+      : 'Obrigado por participar! Seus votos foram registrados. Você pode votar novamente quantas vezes quiser.';
   $('receipt').textContent = demo ? '' : `Comprovante: ${state.receipt}`;
-  $('restart').hidden = !demo;
+  $('restart').hidden = !demo && votingOpen !== true;
+  $('restart').textContent = demo ? 'Experimentar novamente' : 'Votar novamente';
   show('done', focus ? 'done-heading' : null);
 }
 
@@ -161,7 +165,7 @@ async function submit() {
     const result = await response.json();
     if (!response.ok) {
       if (result.message?.includes('VOTING_CLOSED')) throw new Error('A votação foi encerrada pela organização.');
-      if (result.message?.includes('BALLOT_ALREADY_SUBMITTED')) throw new Error('Este navegador já enviou uma votação. As escolhas anteriores foram mantidas.');
+      if (result.message?.includes('BALLOT_ALREADY_SUBMITTED')) throw new Error('Esta rodada já foi registrada. Atualize a página para iniciar uma nova participação.');
       throw new Error('Não foi possível registrar os votos. Tente novamente em alguns instantes.');
     }
     if (!result || result.receipt !== state.id || typeof result.submitted_at !== 'string') throw new Error('O serviço não confirmou o recebimento. Tente enviar novamente.');
@@ -181,10 +185,22 @@ async function submit() {
   }
 }
 $('confirm').addEventListener('click', submit);
-$('restart').addEventListener('click', () => {
-  if (!demo) return;
+$('restart').addEventListener('click', async () => {
+  if (sending || $('restart').disabled) return;
+  $('restart').disabled = true;
+  $('restart-error').textContent = '';
+  if (!demo) {
+    const open = await checkStatus();
+    if (open !== true) {
+      if (open === null) $('restart-error').textContent = 'Não foi possível verificar a votação. Confira a conexão e tente novamente.';
+      $('restart').disabled = false;
+      return;
+    }
+  }
+  editing = false;
   state = { votes: categories.map(() => null), step: 0, id: newBallotId(), receipt: null };
   renderCategory();
+  $('restart').disabled = false;
 });
 window.addEventListener('storage', (event) => {
   if (event.key !== key || !event.newValue) return;
@@ -208,32 +224,40 @@ if (demo) {
   else renderCategory(false);
 }
 
-let statusBusy = false;
+let statusTask = null;
 let initialized = false;
 async function checkStatus() {
-  if (!configured || demo || statusBusy || sending) return;
-  statusBusy = true;
+  if (!configured || demo || sending) return null;
+  if (statusTask) return statusTask;
+  statusTask = fetchStatus();
+  try { return await statusTask; }
+  finally { statusTask = null; }
+}
+async function fetchStatus() {
   $('retry-status').disabled = true;
   try {
     const response = await apiFetch('/api/status', { cache: 'no-store', signal: AbortSignal.timeout(8000) });
     const status = await response.json();
     if (!response.ok || typeof status.is_open !== 'boolean' || status.election_id !== config.electionId) throw new Error('Status inválido');
+    votingOpen = status.is_open;
+    $('restart-error').textContent = '';
     $('mode').textContent = status.is_open ? 'Votação oficial' : 'Votação encerrada';
     $('mode-note').textContent = status.is_open
-      ? 'Escolha seus destaques nas nove categorias. Você poderá revisar antes de enviar.'
+      ? 'Escolha seus destaques nas nove categorias. Você pode participar quantas vezes quiser.'
       : 'O recebimento de novos votos foi encerrado pela organização.';
     if (state.receipt) renderDone(false);
     else if (!status.is_open) show('closed', initialized ? 'closed-heading' : null);
     else if (!initialized || !$('connection').hidden || !$('closed').hidden) renderCategory(false);
     initialized = true;
+    return status.is_open;
   } catch {
     if (!initialized) {
       $('mode').textContent = 'Conexão indisponível';
       $('mode-note').textContent = 'Não foi possível verificar se a votação está aberta.';
       show('connection');
     }
+    return null;
   } finally {
-    statusBusy = false;
     $('retry-status').disabled = false;
   }
 }
@@ -241,7 +265,7 @@ $('retry-status').addEventListener('click', checkStatus);
 if (configured && !demo) {
   $('mode').textContent = 'Consultando votação';
   checkStatus();
-  setInterval(() => { if (!document.hidden) checkStatus(); }, 15000);
+  setInterval(() => { if (!document.hidden && !state.receipt) checkStatus(); }, 60000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) checkStatus(); });
 } else if (!demo) {
   $('mode').textContent = 'Votação em rede interna';

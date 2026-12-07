@@ -34,7 +34,7 @@
       <div class="actions"><button type="button" class="secondary" id="back">Voltar</button><button type="submit" class="primary" id="next">Continuar</button></div>
       <p class="error" id="vote-error" role="alert"></p>
     </form>
-    <p class="note">Você poderá revisar todas as escolhas antes de enviar.</p>
+    <p class="note">Você poderá revisar as escolhas e participar quantas vezes quiser enquanto a votação estiver aberta.</p>
   </section>
   <section class="panel" id="review" hidden aria-labelledby="review-heading">
     <div class="step-label">Revisão final</div>
@@ -43,14 +43,15 @@
     <ul class="review-list" id="review-list"></ul>
     <div class="actions"><button type="button" class="secondary" id="edit">Voltar</button><button type="button" class="primary" id="confirm">Enviar votos</button></div>
     <p class="error" id="send-error" role="alert"></p>
-    <p class="note" id="send-note">Seus votos serão registrados juntos, uma única vez neste navegador.</p>
+    <p class="note" id="send-note">Cada envio registra uma rodada com nove escolhas. Depois, você pode votar novamente.</p>
   </section>
   <section class="panel done" id="done" hidden aria-labelledby="done-heading">
     <div class="done-icon" aria-hidden="true">✓</div>
     <h2 id="done-heading" tabindex="-1">Votos registrados!</h2>
     <p id="done-message">Obrigado por participar da nossa noite de gala.</p>
     <p class="receipt" id="receipt"></p>
-    <button class="primary" id="restart" type="button" hidden>Experimentar novamente</button>
+    <button class="primary" id="restart" type="button" hidden>Votar novamente</button>
+    <p class="error" id="restart-error" role="alert"></p>
   </section>
   <noscript><section class="panel"><h2>Ative o JavaScript</h2><p>A votação precisa do JavaScript do navegador para mostrar os indicados e enviar suas escolhas.</p></section></noscript>
   <footer>✦ &nbsp; MELHORES DO ANO · IBA &nbsp; ✦<p class="footer-link"><a href="./admin.html">Área da organização</a></p></footer>

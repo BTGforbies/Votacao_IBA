@@ -7,11 +7,8 @@ import worker from '../cloud-api/worker.mjs';
 import { categories } from '../assets/categories.js';
 import { categories as cloudCategories } from '../cloud-api/categories.js';
 
-test('API online: CORS, autenticação, votos, apuração e encerramento atômico', async () => {
-  assert.deepEqual(cloudCategories, categories);
-  const sqlite = new DatabaseSync(':memory:');
-  sqlite.exec(readFileSync(new URL('../cloud-api/drizzle/0000_voting.sql', import.meta.url), 'utf8'));
-  const adapter = {
+function databaseAdapter(sqlite) {
+  return {
     withSession() { return this; },
     prepare(sql) {
       let bindings = [];
@@ -28,6 +25,14 @@ test('API online: CORS, autenticação, votos, apuração e encerramento atômic
       catch (error) { sqlite.exec('ROLLBACK'); throw error; }
     },
   };
+}
+
+test('API online: CORS, autenticação, votos, apuração e encerramento atômico', async () => {
+  assert.deepEqual(cloudCategories, categories);
+  const sqlite = new DatabaseSync(':memory:');
+  sqlite.exec(readFileSync(new URL('../cloud-api/drizzle/0000_voting.sql', import.meta.url), 'utf8'));
+  sqlite.exec(readFileSync(new URL('../cloud-api/drizzle/0001_incremental_results.sql', import.meta.url), 'utf8'));
+  const adapter = databaseAdapter(sqlite);
   const password = 'test-password-736351';
   const env = { DB: adapter, ADMIN_PASSWORD_SALT: 'salt-for-local-tests', ADMIN_PASSWORD_HASH: pbkdf2Sync(password, 'salt-for-local-tests', 100000, 32, 'sha256').toString('hex') };
   const origin = 'https://btgforbies.github.io';
@@ -73,16 +78,58 @@ test('API online: CORS, autenticação, votos, apuração e encerramento atômic
     assert.equal(scores.results.find((row) => row.category_index === 0 && row.nominee_index === 0).votes, 1);
     assert.equal(scores.results.find((row) => row.category_index === 0 && row.nominee_index === 1).votes, 1);
     assert.equal(scores.results.find((row) => row.category_index === 1 && row.nominee_index === 1).votes, 2);
+    // Rodadas intencionais podem repetir exatamente as escolhas. Cada uma tem seu comprovante.
+    for (let batch = 0; batch < 20; batch++) {
+      const size = batch === 19 ? 48 : 50;
+      const replies = await Promise.all(Array.from({ length: size }, () => call('/api/ballots', { ...first, p_ballot_id: randomUUID() })));
+      assert.ok(replies.every((reply) => reply.status === 201));
+    }
+    const many = await (await call('/api/admin/dashboard', undefined, token)).json();
+    assert.equal(many.total_ballots, 1000);
+    assert.equal(many.results.find((row) => row.category_index === 0 && row.nominee_index === 0).votes, 999);
+    for (let category = 0; category < 9; category++) assert.equal(many.results.filter((row) => row.category_index === category).reduce((sum, row) => sum + row.votes, 0), 1000);
+    const stable = await (await call('/api/admin/dashboard', undefined, token)).json();
+    assert.deepEqual(stable, many);
     const closed = await (await call('/api/admin/close', {}, token)).json();
     assert.equal(closed.is_open, false);
-    assert.equal(closed.total_ballots, 2);
+    assert.equal(closed.total_ballots, 1000);
     assert.ok(closed.closed_at);
     const late = await Promise.all(Array.from({ length: 10 }, () => call('/api/ballots', { ...first, p_ballot_id: randomUUID() })));
     assert.ok(late.every((response) => response.status === 409));
     assert.deepEqual(await (await call('/api/ballots', first)).json(), receipt);
     assert.equal((await (await call('/api/admin/close', {}, token)).json()).closed_at, closed.closed_at);
-    assert.equal((await (await call('/api/admin/dashboard', undefined, token)).json()).total_ballots, 2);
+    assert.equal((await (await call('/api/admin/dashboard', undefined, token)).json()).total_ballots, 1000);
     await call('/api/admin/logout', {}, token);
     assert.equal((await call('/api/admin/dashboard', undefined, token)).status, 401);
+  } finally { sqlite.close(); }
+});
+
+test('apuração incremental preserva os votos anteriores à migração e incorpora envios em transição', async () => {
+  const sqlite = new DatabaseSync(':memory:');
+  sqlite.exec(readFileSync(new URL('../cloud-api/drizzle/0000_voting.sql', import.meta.url), 'utf8'));
+  const election = 'iba-melhores-do-ano-2026';
+  sqlite.prepare('INSERT INTO elections(id, is_open) VALUES (?, 1)').run(election);
+  const record = () => sqlite.prepare('INSERT INTO ballots(id, election_id, choices, submitted_at) VALUES (?, ?, ?, ?)').run(randomUUID(), election, JSON.stringify([0,1,2,3,0,1,2,3,0]), new Date().toISOString());
+  record(); record(); record();
+  sqlite.exec(readFileSync(new URL('../cloud-api/drizzle/0001_incremental_results.sql', import.meta.url), 'utf8'));
+  const password = 'migration-test-password';
+  const env = { DB: databaseAdapter(sqlite), ADMIN_PASSWORD_SALT: 'test-salt', ADMIN_PASSWORD_HASH: pbkdf2Sync(password, 'test-salt', 100000, 32, 'sha256').toString('hex') };
+  const call = (path, payload, token) => worker.fetch(new Request('https://api.example.test/api/admin/' + path, {
+    method: payload === undefined ? 'GET' : 'POST',
+    headers: { Origin: 'https://btgforbies.github.io', ...(payload === undefined ? {} : { 'Content-Type': 'application/json' }), ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+    ...(payload === undefined ? {} : { body: JSON.stringify(payload) }),
+  }), env);
+  try {
+    const token = (await (await call('login', { username: 'admin', password })).json()).access_token;
+    const before = await (await call('dashboard', undefined, token)).json();
+    assert.equal(before.total_ballots, 3);
+    assert.equal(before.results.find((row) => row.category_index === 0 && row.nominee_index === 0).votes, 3);
+    assert.deepEqual(await (await call('dashboard', undefined, token)).json(), before);
+    // Um envio de uma instância antiga durante a atualização também é contabilizado uma vez.
+    record();
+    const after = await (await call('dashboard', undefined, token)).json();
+    assert.equal(after.total_ballots, 4);
+    assert.equal(after.results.find((row) => row.category_index === 0 && row.nominee_index === 0).votes, 4);
+    assert.deepEqual(await (await call('dashboard', undefined, token)).json(), after);
   } finally { sqlite.close(); }
 });

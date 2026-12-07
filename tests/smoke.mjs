@@ -16,6 +16,7 @@ assert.ok(browserPath, 'Chrome/Chromium não encontrado. Defina BROWSER_PATH.');
 
 let mode = 'preparation';
 let apiMode = 'success';
+let statusFails = false;
 let requests = [];
 let mockOpen = true;
 let mockBallots = 0;
@@ -38,6 +39,7 @@ const server = createServer(async (req, res) => {
     const path = new URL(req.url, 'http://localhost').pathname;
     if (path === '/api/status') {
       res.setHeader('Content-Type', 'application/json');
+      if (statusFails) { res.writeHead(503).end(JSON.stringify({ message: 'Unavailable' })); return; }
       res.end(JSON.stringify({ election_id: 'iba-test', is_open: mockOpen, closed_at: mockOpen ? null : new Date().toISOString() }));
       return;
     }
@@ -211,7 +213,32 @@ try {
   await command('Page.reload', { ignoreCache: true });
   await until(`!document.getElementById('done')?.hidden`);
   assert.equal(await evaluate(`document.getElementById('receipt').textContent`), receipt);
-  assert.equal(await evaluate(`document.getElementById('restart').hidden`), true);
+  assert.equal(await evaluate(`document.getElementById('restart').hidden`), false);
+  const firstRoundId = requests.at(-1).p_ballot_id;
+  const firstRoundChoices = requests.at(-1).p_choices;
+  const beforeRestart = requests.length;
+  statusFails = true;
+  await click('#restart');
+  await until(`document.getElementById('restart-error').textContent.length > 0`);
+  assert.equal(await evaluate(`document.getElementById('done').hidden`), false);
+  assert.equal(requests.length, beforeRestart);
+  statusFails = false;
+  await click('#restart');
+  await until(`!document.getElementById('ballot').hidden`);
+  assert.equal(await evaluate(`document.querySelector('#choices input:checked')`), null);
+  await fillBallot();
+  await click('#confirm');
+  await until(`!document.getElementById('done').hidden`);
+  assert.notEqual(requests.at(-1).p_ballot_id, firstRoundId);
+  assert.deepEqual(requests.at(-1).p_choices, firstRoundChoices);
+  assert.equal(requests.length, beforeRestart + 1);
+  mockOpen = false;
+  await click('#restart');
+  await until(`document.getElementById('restart').hidden`);
+  assert.equal(await evaluate(`document.getElementById('done').hidden`), false);
+  assert.equal(requests.length, beforeRestart + 1);
+  mockOpen = true;
+  console.log('OK: várias rodadas no mesmo navegador, novo comprovante, escolhas limpas, falha de conexão e encerramento respeitado.');
   console.log('OK: falhas, votação encerrada, confirmação inválida, reenvio estável, clique duplo e comprovante persistente.');
 
   await evaluate('localStorage.clear()');
