@@ -18,9 +18,11 @@
     <div class="eyebrow">✦ &nbsp; Noite de gala &nbsp; ✦</div>
     <div class="rule"></div>
     <div class="details"><span>11 de dezembro</span><span>20h</span></div>
-    <div class="badge" id="mode">Votação em preparação</div>
+    <div class="badge" id="mode">Votação em rede interna</div>
   </header>
-  <p class="notice" id="mode-note" role="status">Estamos preparando a votação. Aguarde a liberação da organização.</p>
+  <p class="notice" id="mode-note" role="status">Para votar, abra o endereço da rede interna fornecido pela organização.</p>
+  <section class="panel" id="connection" hidden><h2>Conexão indisponível</h2><p>Não foi possível consultar a votação. Confira sua conexão com a rede do evento.</p><button type="button" id="retry-status">Tentar novamente</button></section>
+  <section class="panel done" id="closed" hidden><h2 id="closed-heading" tabindex="-1">Votação encerrada</h2><p>A organização encerrou o recebimento de votos. Obrigado por participar!</p></section>
   <p class="error" id="storage-note" role="status" hidden></p>
   <section class="panel" id="ballot" hidden aria-labelledby="category">
     <div class="step-label" id="counter"></div>
@@ -51,7 +53,7 @@
     <button class="primary" id="restart" type="button" hidden>Experimentar novamente</button>
   </section>
   <noscript><section class="panel"><h2>Ative o JavaScript</h2><p>A votação precisa do JavaScript do navegador para mostrar os indicados e enviar suas escolhas.</p></section></noscript>
-  <footer>✦ &nbsp; MELHORES DO ANO · IBA &nbsp; ✦</footer>
+  <footer>✦ &nbsp; MELHORES DO ANO · IBA &nbsp; ✦<p class="footer-link"><a href="./admin.html">Área da organização</a></p></footer>
 </main>
 </body>
 </html>

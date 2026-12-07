@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
-import { readFile, mkdtemp, mkdir, rm } from 'node:fs/promises';
+import { readFile, writeFile, mkdtemp, mkdir, rm } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { spawn } from 'node:child_process';
 import { resolve, extname, join, dirname } from 'node:path';
@@ -17,14 +17,46 @@ assert.ok(browserPath, 'Chrome/Chromium não encontrado. Defina BROWSER_PATH.');
 let mode = 'preparation';
 let apiMode = 'success';
 let requests = [];
+let mockOpen = true;
+let mockBallots = 0;
+let mockTie = false;
+let closeFails = false;
 let browser;
 let ws;
 const errors = [];
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const server = createServer(async (req, res) => {
+  res.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; object-src 'none'");
   try {
     const path = new URL(req.url, 'http://localhost').pathname;
-    if (path === '/__api') {
+    if (path === '/api/status') {
+      res.setHeader('Content-Type', 'application/json');
+      res.end(JSON.stringify({ election_id: 'iba-test', is_open: mockOpen, closed_at: mockOpen ? null : new Date().toISOString() }));
+      return;
+    }
+    if (path.startsWith('/api/admin/')) {
+      res.setHeader('Content-Type', 'application/json');
+      if (path === '/api/admin/login') {
+        let body = ''; for await (const part of req) body += part;
+        const input = JSON.parse(body);
+        if (input.username !== 'admin' || input.password !== 'test-password') { res.writeHead(401).end(JSON.stringify({ message: 'Usuário ou senha incorretos.' })); return; }
+        res.setHeader('Set-Cookie', 'iba_session=test-session; HttpOnly; SameSite=Strict; Path=/');
+        res.end(JSON.stringify({ authenticated: true })); return;
+      }
+      if (!req.headers.cookie?.includes('iba_session=test-session')) { res.writeHead(401).end(JSON.stringify({ message: 'Entre novamente.' })); return; }
+      if (path === '/api/admin/logout') {
+        res.setHeader('Set-Cookie', 'iba_session=; Max-Age=0; Path=/');
+        res.end(JSON.stringify({ authenticated: false })); return;
+      }
+      if (path === '/api/admin/close') {
+        if (closeFails) { res.writeHead(503).end(JSON.stringify({ message: 'Não foi possível encerrar. Tente novamente.' })); return; }
+        mockOpen = false;
+      }
+      res.end(JSON.stringify({ election_id: 'iba-test', is_open: mockOpen, closed_at: mockOpen ? null : new Date().toISOString(), total_ballots: mockBallots,
+        results: Array.from({ length: 36 }, (_, index) => ({ category_index: Math.floor(index / 4), nominee_index: index % 4, votes: index % 4 === 0 ? mockBallots - (mockTie ? mockBallots / 2 : 0) : index % 4 === 1 && mockTie ? mockBallots / 2 : 0 })) }));
+      return;
+    }
+    if (path === '/api/ballots') {
       let body = '';
       for await (const part of req) body += part;
       const ballot = JSON.parse(body);
@@ -40,7 +72,7 @@ const server = createServer(async (req, res) => {
     }
     if (path === '/assets/config.js') {
       res.setHeader('Content-Type', 'text/javascript');
-      res.end(`export const config = ${JSON.stringify({ demo: mode === 'demo', supabaseUrl: mode === 'live' ? 'https://test.supabase.co' : '', supabaseKey: mode === 'live' ? 'sb_publishable_test' : '', electionId: 'iba-test' })}`);
+      res.end(`export const config = ${JSON.stringify({ demo: mode === 'demo', apiEnabled: mode === 'live', electionId: 'iba-test' })}`);
       return;
     }
     const file = resolve(root, '.' + decodeURIComponent(path === '/' ? '/index.html' : path));
@@ -80,7 +112,7 @@ async function until(expression) {
 const click = (selector) => evaluate(`document.querySelector(${JSON.stringify(selector)}).click()`);
 async function navigate() {
   await command('Page.navigate', { url: origin + '/?mode=' + mode });
-  await until(`document.readyState === 'complete' && document.getElementById('mode')?.textContent === ${JSON.stringify(mode === 'demo' ? 'Votação · Demonstração' : mode === 'live' ? 'Votação oficial' : 'Votação em preparação')}`);
+  await until(`document.readyState === 'complete' && document.getElementById('mode')?.textContent === ${JSON.stringify(mode === 'demo' ? 'Votação · Demonstração' : mode === 'live' ? mockOpen ? 'Votação oficial' : 'Votação encerrada' : 'Votação em rede interna')}`);
 }
 async function fillBallot() {
   for (let i = 0; i < 9; i++) {
@@ -114,11 +146,11 @@ try {
   };
   await command('Runtime.enable');
   await command('Page.enable');
-  await command('Page.addScriptToEvaluateOnNewDocument', { source: `const originalFetch = window.fetch.bind(window); window.fetch = (url, options) => originalFetch(String(url).includes('/rest/v1/rpc/') ? '/__api' : url, options);` });
+  await command('Page.addScriptToEvaluateOnNewDocument', { source: `Object.defineProperty(crypto, 'randomUUID', { value: undefined });` });
   await command('Emulation.setDeviceMetricsOverride', { width: 320, height: 740, deviceScaleFactor: 1, mobile: true });
   await navigate();
   assert.equal(await evaluate(`document.getElementById('ballot').hidden`), true);
-  console.log('OK: sem banco, votação fica em preparação.');
+  console.log('OK: cópia estática informa o uso da rede interna.');
 
   mode = 'demo';
   await navigate();
@@ -174,6 +206,45 @@ try {
   console.log('OK: falhas, votação encerrada, confirmação inválida, reenvio estável, clique duplo e comprovante persistente.');
 
   await evaluate('localStorage.clear()');
+  await command('Page.navigate', { url: origin + '/admin.html' });
+  await until(`document.readyState === 'complete' && document.getElementById('login-button') && !document.getElementById('login-button').disabled`);
+  await evaluate(`document.getElementById('password').value='wrong'; document.getElementById('login-button').click();`);
+  await until(`document.getElementById('login-error').textContent.includes('incorretos')`);
+  await evaluate(`document.getElementById('password').value='test-password'; document.getElementById('login-button').click();`);
+  await until(`!document.getElementById('dashboard').hidden`);
+  assert.equal(await evaluate(`document.querySelectorAll('.result-card').length`), 9);
+  assert.equal(await evaluate(`document.querySelectorAll('.rank-row').length`), 36);
+  assert.match(await evaluate(`document.querySelector('.leader').textContent`), /Aguardando/);
+  mockBallots = 4;
+  await click('#refresh');
+  await until(`document.getElementById('ballot-count').textContent==='4'`);
+  assert.equal(await evaluate(`document.getElementById('vote-count').textContent`), '36');
+  assert.match(await evaluate(`document.querySelector('.leader').textContent`), /Gladys Alencar.*4 votos/);
+  mockTie = true;
+  await click('#refresh');
+  await until(`document.querySelector('.leader').textContent.includes('Empate')`);
+  assert.equal(await evaluate(`document.documentElement.scrollWidth <= innerWidth`), true);
+  await click('#close-voting');
+  await click('#cancel-close');
+  assert.equal(mockOpen, true);
+  await click('#close-voting');
+  closeFails = true;
+  await click('#confirm-close');
+  await until(`document.getElementById('close-error').textContent.length > 0`);
+  assert.equal(mockOpen, true);
+  closeFails = false;
+  await click('#confirm-close');
+  await until(`document.getElementById('election-status').textContent.includes('Resultado final')`);
+  assert.equal(await evaluate(`document.getElementById('close-voting').disabled`), true);
+  const screenshot = await command('Page.captureScreenshot', { format: 'png', captureBeyondViewport: true });
+  await writeFile(join(root, '.qa', 'admin-preview.png'), Buffer.from(screenshot.data, 'base64'));
+  await click('#logout');
+  await until(`!document.getElementById('login-panel').hidden`);
+  await navigate();
+  assert.equal(await evaluate(`document.getElementById('closed').hidden`), false);
+  console.log('OK: login, painel, zeros, liderança, empate, celular, confirmação, falha de encerramento, resultado final e saída.');
+
+  mockOpen = true;
   await command('Page.addScriptToEvaluateOnNewDocument', { source: `Object.defineProperty(window, 'localStorage', { get() { throw new Error('Storage blocked'); } });` });
   await navigate();
   await fillBallot();

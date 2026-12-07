@@ -1,4 +1,5 @@
 .qa/
+.data/
 node_modules/
 .env
 .env.*

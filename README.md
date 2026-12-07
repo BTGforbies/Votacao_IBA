@@ -1,49 +1,49 @@
 # Melhores do Ano — IBA
 
-Site estático de votação para GitHub Pages, com nove categorias e integração com Supabase. Mantém os nomes e o visual do arquivo original.
+Votação interna com painel da organização e banco SQLite no próprio computador. Sem contas externas, bibliotecas ou instalação de pacotes. Requer Node.js 24 ou mais recente; neste computador o iniciador também utiliza o runtime do VS Code quando Node não está instalado separadamente.
 
-Endereço após a implantação: https://btgforbies.github.io/Votacao_IBA/
+## Iniciar
 
-## Estado inicial
+No Windows, dê dois cliques em `iniciar-votacao.cmd`. Ele inicia o servidor em segundo plano sem alterar a política de scripts do Windows. Também é possível usar o PowerShell, na pasta do projeto:
 
-Sem as credenciais públicas do Supabase, o site exibe **Votação em preparação** e não aceita envios. A opção `demo: true` em `assets/config.js` libera um ensaio identificado como demonstração, sem enviar votos. O modo oficial exige banco configurado e eleição aberta.
-
-## Configurar a votação
-
-1. Crie um projeto no plano Free do [Supabase](https://supabase.com/dashboard). Não é necessário contratar um plano pago para esta implementação; respeite os limites do serviço.
-2. No SQL Editor desse projeto, execute [backend/setup.sql](backend/setup.sql). As tabelas ficam privadas; o site só pode chamar a função de envio. Em seguida, execute [backend/verify.sql](backend/verify.sql) para verificar permissões, validação, reenvio e encerramento. Os dados usados nessa verificação são desfeitos automaticamente.
-3. Em `assets/config.js`, informe `supabaseUrl` com a URL HTTPS do projeto e `supabaseKey` com a chave **publishable** ou **anon**. Essas duas informações são públicas. Nunca inclua uma chave `service_role`, `sb_secret_...`, token de administração ou senha no repositório.
-4. Mantenha `demo: false`. Para abrir a eleição, execute no SQL Editor:
-
-```sql
-update public.iba_elections set is_open = true
-where id = 'iba-melhores-do-ano-2026';
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\iniciar-votacao.ps1 -Background
 ```
 
-5. Faça commit das configurações públicas em `main`. O workflow valida e publica os arquivos do site.
+O servidor fica em segundo plano. Para executar no terminal, use `node server.mjs` ou `.\iniciar-votacao.ps1` sem `-Background`. `PORT` permite escolher outra porta; a padrão é 8787.
 
-Para encerrar, execute o mesmo `update` com `is_open = false`. A apuração fica disponível apenas no projeto Supabase: execute [backend/results.sql](backend/results.sql). Os votos não ficam no GitHub e não são exibidos aos participantes.
+- Votação no computador: http://localhost:8787/
+- Painel da organização: http://localhost:8787/admin.html
+- Para celulares: use o endereço `http://IP-DO-COMPUTADOR:8787/` mostrado no log `.data/server.log`, na mesma rede Wi-Fi.
+- Usuário: `admin`. A senha aleatória criada na primeira execução fica em `.data/acesso-admin.txt`.
+
+Mantenha o computador ligado e o servidor em execução durante a votação. O IP pode mudar ao trocar de rede. Se o Windows pedir acesso à rede, permita apenas na rede privada do evento. O servidor não abre portas no roteador nem publica a rede interna na internet.
+
+## Painel
+
+O painel exige login e atualiza a cada cinco segundos. Mostra o total de votações recebidas, os votos por categoria, os líderes e os empates. A classificação usa o mesmo conjunto de votos que o servidor grava; categorias sem votos mostram que ainda aguardam participação.
+
+O botão **Encerrar votação** pede confirmação e bloqueia novos votos no servidor. O resultado final continua disponível. Reiniciar o servidor preserva o encerramento e os votos; não reabre nem zera a eleição. A página de votação consulta o status a cada 15 segundos e ao voltar para a aba. Um envio feito após o encerramento é recusado imediatamente, mesmo se a página ainda não atualizou.
+
+A senha fica armazenada como hash no banco e a sessão usa cookie HttpOnly. O painel não usa senhas no JavaScript nem no repositório. Ao sair, a sessão é invalidada. Reiniciar o servidor exige novo login.
+
+## Dados e cópia de segurança
+
+Os dados ficam em `.data/votacao.sqlite`. A pasta `.data/`, a senha, os logs e os votos são ignorados pelo Git e não são servidos pela aplicação. Para uma cópia simples e consistente, pare o servidor antes de copiar a pasta `.data` inteira para um local privado. Não exclua essa pasta durante a votação.
+
+O controle evita duplicação acidental pelo mesmo navegador e identifica reenvios da mesma cédula. Não garante um voto por pessoa: limpar os dados do navegador ou usar outro aparelho permite votar novamente. Cada votação recebida contém nove escolhas e é gravada de uma vez. Não altere a ordem das categorias ou indicados depois de iniciar a coleta.
 
 ## GitHub Pages
 
-Em [Settings → Pages](https://github.com/BTGforbies/Votacao_IBA/settings/pages), selecione **GitHub Actions** como fonte. O workflow tenta habilitar Pages automaticamente; se o token da execução não tiver permissão para a configuração inicial, essa seleção precisa ser feita pelo administrador. Depois, execute novamente o workflow **Publicar votação no GitHub Pages** em Actions.
+O código também está em https://github.com/BTGforbies/Votacao_IBA. O GitHub Pages publica a interface estática, que informa o uso da rede interna. Ele não executa o servidor Node nem acessa o SQLite deste computador. Para a votação real, compartilhe o endereço da rede interna. A cópia do painel no Pages não permite login nem mostra votos locais.
 
-## Funcionamento e limites
+## Testes
 
-- Seleção obrigatória por categoria, progresso salvo, revisão com edição, envio com tratamento de falhas e comprovante após confirmação do banco.
-- Reenviar a mesma solicitação retorna o comprovante original; não duplica votos. O banco valida as nove escolhas e recusa alterações após o envio.
-- O identificador fica no armazenamento do navegador. Isso evita repetição acidental no mesmo navegador, mas **não garante um voto por pessoa**: limpar os dados, usar modo anônimo ou trocar de dispositivo permite outra participação. Para uma eleição que precise dessa garantia, adicione autenticação ou códigos individuais antes de abrir.
-- O projeto não coleta nome, e-mail ou telefone. O banco armazena identificador aleatório, escolhas, eleição e data de envio. A organização controla o projeto e a apuração.
-- A ordem em `assets/categories.js` é usada nos votos. Não altere a ordem das categorias ou dos indicados durante uma eleição aberta; atualize também o SQL de validação e apuração ao criar outra eleição.
-
-## Verificação local
-
-Com Node.js 24 e Chrome/Chromium instalados:
+Com Node.js 24 e Chrome/Chromium:
 
 ```sh
+node --test tests/server.test.mjs
 node tests/smoke.mjs
 ```
 
-O teste abre um navegador headless e verifica seleção obrigatória, restauração após recarregar, revisão, alteração de escolhas, demonstração, erro de rede, reenvio, proteção contra clique duplo, confirmação, modo sem banco, armazenamento indisponível e layout em celular. Usa uma API simulada localmente; não cria votos de teste no banco oficial. Defina `BROWSER_PATH` se o navegador estiver em outro local.
-
-Para abrir o site manualmente, sirva esta pasta com um servidor HTTP estático. Os módulos JavaScript não são suportados ao abrir diretamente via `file://`.
+Os testes usam bancos temporários e uma API de ensaio. Verificam gravação, reenvio, validação, permissões do painel, proteção de origem, persistência após reiniciar, bloqueio após encerrar, progresso, revisão, login, liderança, empates, falhas e celular. Nenhum voto de teste é gravado na eleição em uso. `BROWSER_PATH` permite indicar outro navegador.

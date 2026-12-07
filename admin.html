@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#100a0a">
+  <meta name="color-scheme" content="dark">
+  <meta name="robots" content="noindex,nofollow">
+  <title>Apuração | Melhores do Ano IBA</title>
+  <link rel="stylesheet" href="./assets/styles.css">
+  <link rel="stylesheet" href="./assets/admin.css">
+  <script type="module" src="./assets/admin.js"></script>
+</head>
+<body>
+<main class="admin-main">
+  <nav class="admin-nav"><a href="./">Melhores do Ano · IBA</a><button id="logout" type="button" hidden>Sair</button></nav>
+  <header class="admin-header"><div class="eyebrow">Área da organização</div><h1>Apuração</h1><p>Acompanhe cada categoria e controle o encerramento da votação.</p></header>
+  <p id="setup-note" class="notice" hidden>Este painel funciona no servidor interno. Abra o endereço fornecido pela organização na mesma rede Wi-Fi.</p>
+  <section class="panel login-panel" id="login-panel">
+    <div class="step-label">Acesso restrito</div><h2>Entrar no painel</h2><p>Use a senha da organização para consultar os votos e encerrar a votação.</p>
+    <form id="login-form"><label for="username">Usuário</label><input id="username" name="username" autocomplete="username" value="admin" required maxlength="80"><label for="password">Senha</label><input id="password" name="password" type="password" autocomplete="current-password" required maxlength="200"><button class="primary login-button" id="login-button" type="submit">Entrar</button><p class="error" id="login-error" role="alert"></p></form>
+  </section>
+  <section id="dashboard" hidden aria-label="Resultados da votação">
+    <div class="dashboard-toolbar"><div><span class="badge" id="election-status">Consultando votação</span><p class="subtle" id="updated">Aguardando primeira atualização</p></div><div class="toolbar-actions"><button id="refresh" type="button">Atualizar</button><button class="danger" id="close-voting" type="button" disabled>Encerrar votação</button></div></div>
+    <p class="error" id="dashboard-error" role="alert"></p>
+    <div class="summary-grid"><div class="panel summary"><span>Votações recebidas</span><strong id="ballot-count">—</strong></div><div class="panel summary"><span>Votos nas categorias</span><strong id="vote-count">—</strong></div><div class="panel summary"><span>Categorias</span><strong>9</strong></div></div>
+    <p class="subtle">Atualização automática a cada 5 segundos. Cada votação recebida contém um voto em cada categoria.</p>
+    <div class="results-grid" id="results"></div>
+  </section>
+  <dialog id="close-dialog" aria-labelledby="close-title"><h2 id="close-title">Encerrar a votação?</h2><p>Novos votos serão bloqueados para todos os participantes. Os votos recebidos e a classificação serão preservados.</p><p>O painel continuará disponível para consultar o resultado final.</p><div class="actions"><button id="cancel-close" type="button">Cancelar</button><button class="danger" id="confirm-close" type="button">Confirmar encerramento</button></div><p class="error" id="close-error" role="alert"></p></dialog>
+  <noscript><p class="notice">Ative o JavaScript para usar o painel.</p></noscript>
+  <footer>✦ &nbsp; MELHORES DO ANO · IBA &nbsp; ✦</footer>
+</main>
+</body>
+</html>

@@ -2,13 +2,21 @@ import { categories } from './categories.js';
 import { config } from './config.js';
 
 const $ = (id) => document.getElementById(id);
-const configured = /^https:\/\/[a-z0-9-]+\.supabase\.co\/?$/.test(config.supabaseUrl) && Boolean(config.supabaseKey);
+const configured = config.apiEnabled === true;
 const demo = config.demo === true;
+function newBallotId() {
+  // getRandomValues também funciona no HTTP da rede local dos celulares.
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  bytes[6] = (bytes[6] & 15) | 64;
+  bytes[8] = (bytes[8] & 63) | 128;
+  const hex = Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
 const key = `${config.electionId}:${demo ? 'demo' : 'live'}:v1`;
 let storageAvailable = true;
 let sending = false;
 let editing = false;
-let state = { votes: categories.map(() => null), step: 0, id: crypto.randomUUID(), receipt: null };
+let state = { votes: categories.map(() => null), step: 0, id: newBallotId(), receipt: null };
 
 const validVotes = (votes) => Array.isArray(votes) && votes.length === categories.length && votes.every((v, i) => v === null || (Number.isInteger(v) && v >= 0 && v < categories[i].nominees.length));
 try {
@@ -34,7 +42,7 @@ function storageWarning() {
 }
 
 function show(id, focus) {
-  ['ballot', 'review', 'done'].forEach((name) => { $(name).hidden = name !== id; });
+  ['ballot', 'review', 'done', 'closed', 'connection'].forEach((name) => { $(name).hidden = name !== id; });
   if (focus) $(focus).focus({ preventScroll: true });
   window.scrollTo({ top: 0, behavior: 'instant' });
 }
@@ -143,9 +151,9 @@ async function submit() {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 20000);
   try {
-    const response = await fetch(`${config.supabaseUrl.replace(/\/$/, '')}/rest/v1/rpc/submit_iba_ballot`, {
+    const response = await fetch('./api/ballots', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', apikey: config.supabaseKey },
+      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ p_ballot_id: state.id, p_election_id: config.electionId, p_choices: state.votes }),
       signal: controller.signal,
     });
@@ -174,7 +182,7 @@ async function submit() {
 $('confirm').addEventListener('click', submit);
 $('restart').addEventListener('click', () => {
   if (!demo) return;
-  state = { votes: categories.map(() => null), step: 0, id: crypto.randomUUID(), receipt: null };
+  state = { votes: categories.map(() => null), step: 0, id: newBallotId(), receipt: null };
   renderCategory();
 });
 window.addEventListener('storage', (event) => {
@@ -189,7 +197,7 @@ window.addEventListener('storage', (event) => {
 });
 
 storageWarning();
-if (demo || configured) {
+if (demo) {
   $('mode').textContent = demo ? 'Votação · Demonstração' : 'Votação oficial';
   $('mode-note').textContent = demo
     ? 'Modo de demonstração: experimente as escolhas. Nenhum voto será enviado.'
@@ -197,4 +205,41 @@ if (demo || configured) {
   $('send-note').textContent = demo ? 'Esta demonstração não contabiliza votos oficiais.' : 'Após o envio, suas escolhas não poderão ser alteradas. Guarde seu comprovante.';
   if (state.receipt) renderDone(false);
   else renderCategory(false);
+}
+
+let statusBusy = false;
+let initialized = false;
+async function checkStatus() {
+  if (!configured || demo || statusBusy || sending) return;
+  statusBusy = true;
+  $('retry-status').disabled = true;
+  try {
+    const response = await fetch('./api/status', { cache: 'no-store', signal: AbortSignal.timeout(8000) });
+    const status = await response.json();
+    if (!response.ok || typeof status.is_open !== 'boolean' || status.election_id !== config.electionId) throw new Error('Status inválido');
+    $('mode').textContent = status.is_open ? 'Votação oficial' : 'Votação encerrada';
+    $('mode-note').textContent = status.is_open
+      ? 'Escolha seus destaques nas nove categorias. Você poderá revisar antes de enviar.'
+      : 'O recebimento de novos votos foi encerrado pela organização.';
+    if (state.receipt) renderDone(false);
+    else if (!status.is_open) show('closed', initialized ? 'closed-heading' : null);
+    else if (!initialized || !$('connection').hidden || !$('closed').hidden) renderCategory(false);
+    initialized = true;
+  } catch {
+    if (!initialized) {
+      $('mode').textContent = 'Conexão indisponível';
+      $('mode-note').textContent = 'Não foi possível verificar se a votação está aberta.';
+      show('connection');
+    }
+  } finally {
+    statusBusy = false;
+    $('retry-status').disabled = false;
+  }
+}
+$('retry-status').addEventListener('click', checkStatus);
+if (configured && !demo) {
+  $('mode').textContent = 'Consultando votação';
+  checkStatus();
+  setInterval(() => { if (!document.hidden) checkStatus(); }, 15000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) checkStatus(); });
 }
