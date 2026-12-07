@@ -1,5 +1,6 @@
 import { categories } from './categories.js';
 import { config } from './config.js';
+import { apiFetch, setAdminToken } from './api-client.js';
 
 const $ = (id) => document.getElementById(id);
 const number = new Intl.NumberFormat('pt-BR');
@@ -9,7 +10,7 @@ let closing = false;
 let closed = false;
 
 async function request(path, payload) {
-  const response = await fetch(`./api/admin/${path}`, {
+  const response = await apiFetch(`/api/admin/${path}`, {
     method: payload === undefined ? 'GET' : 'POST',
     headers: payload === undefined ? {} : { 'Content-Type': 'application/json' },
     ...(payload === undefined ? {} : { body: JSON.stringify(payload) }),
@@ -23,6 +24,7 @@ async function request(path, payload) {
 }
 
 function signedOut() {
+  setAdminToken('');
   authenticated = false;
   $('dashboard').hidden = true;
   $('login-panel').hidden = false;
@@ -118,7 +120,8 @@ $('login-form').addEventListener('submit', async (event) => {
   $('login-button').disabled = true;
   $('login-error').textContent = '';
   try {
-    await request('login', { username: $('username').value.trim(), password: $('password').value });
+    const login = await request('login', { username: $('username').value.trim(), password: $('password').value });
+    setAdminToken(login.access_token);
     $('password').value = '';
     closed = false;
     render(await request('dashboard'));

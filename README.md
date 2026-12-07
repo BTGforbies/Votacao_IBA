@@ -1,49 +1,50 @@
 # Melhores do Ano — IBA
 
-Votação interna com painel da organização e banco SQLite no próprio computador. Sem contas externas, bibliotecas ou instalação de pacotes. Requer Node.js 24 ou mais recente; neste computador o iniciador também utiliza o runtime do VS Code quando Node não está instalado separadamente.
+Votação online com nove categorias, progresso salvo, revisão e painel protegido para acompanhar a apuração e encerrar o recebimento de votos.
 
-## Iniciar
+- Votação: https://btgforbies.github.io/Votacao_IBA/
+- Painel: https://btgforbies.github.io/Votacao_IBA/admin.html
+- Repositório: https://github.com/BTGforbies/Votacao_IBA
 
-No Windows, dê dois cliques em `iniciar-votacao.cmd`. Ele inicia o servidor em segundo plano sem alterar a política de scripts do Windows. Também é possível usar o PowerShell, na pasta do projeto:
+## Hospedagem
 
-```powershell
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\iniciar-votacao.ps1 -Background
-```
+A interface é publicada pelo GitHub Pages. Os votos são gravados em um serviço com banco D1 hospedado no Sites, configurado em `assets/config.js`. O computador da organização não precisa ficar ligado e os participantes podem acessar por qualquer rede com internet.
 
-O servidor fica em segundo plano. Para executar no terminal, use `node server.mjs` ou `.\iniciar-votacao.ps1` sem `-Background`. `PORT` permite escolher outra porta; a padrão é 8787.
+O diretório `cloud-api/` contém o código, a configuração e as migrações do serviço. A hospedagem provisiona o banco e aplica as migrações ao publicar. As migrações aplicadas são imutáveis; alterações futuras exigem uma nova migração. Não coloque senhas, tokens ou chaves administrativas nos arquivos públicos.
 
-- Votação no computador: http://localhost:8787/
-- Painel da organização: http://localhost:8787/admin.html
-- Para celulares: use o endereço `http://IP-DO-COMPUTADOR:8787/` mostrado no log `.data/server.log`, na mesma rede Wi-Fi.
-- Usuário: `admin`. A senha aleatória criada na primeira execução fica em `.data/acesso-admin.txt`.
+## Painel da organização
 
-Mantenha o computador ligado e o servidor em execução durante a votação. O IP pode mudar ao trocar de rede. Se o Windows pedir acesso à rede, permita apenas na rede privada do evento. O servidor não abre portas no roteador nem publica a rede interna na internet.
+Entre com o usuário `admin` e a senha entregue à organização. No computador usado para configurar o projeto, ela fica no arquivo privado `.data/acesso-admin.txt`. A senha não está no GitHub; o serviço usa um verificador de senha configurado como segredo de hospedagem.
 
-## Painel
+O painel atualiza a cada cinco segundos e mostra votações recebidas, votos por categoria, líderes e empates. Categorias sem votos exibem que aguardam participação. O acesso online utiliza uma sessão temporária mantida somente na memória da página. Recarregar o painel exige novo login. O botão Sair invalida a sessão no servidor.
 
-O painel exige login e atualiza a cada cinco segundos. Mostra o total de votações recebidas, os votos por categoria, os líderes e os empates. A classificação usa o mesmo conjunto de votos que o servidor grava; categorias sem votos mostram que ainda aguardam participação.
+**Encerrar votação** pede confirmação e bloqueia novos votos no banco. A classificação e o total recebido são preservados, e o painel continua disponível com o resultado final. A página de votação consulta o estado a cada 15 segundos e ao voltar para a aba; o servidor recusa imediatamente qualquer envio após o encerramento, mesmo que a tela ainda não tenha atualizado.
 
-O botão **Encerrar votação** pede confirmação e bloqueia novos votos no servidor. O resultado final continua disponível. Reiniciar o servidor preserva o encerramento e os votos; não reabre nem zera a eleição. A página de votação consulta o status a cada 15 segundos e ao voltar para a aba. Um envio feito após o encerramento é recusado imediatamente, mesmo se a página ainda não atualizou.
+Não há botão para reabrir a eleição ou apagar votos. Alterações de manutenção devem ser feitas pelo responsável pela hospedagem, sem remover dados já coletados.
 
-A senha fica armazenada como hash no banco e a sessão usa cookie HttpOnly. O painel não usa senhas no JavaScript nem no repositório. Ao sair, a sessão é invalidada. Reiniciar o servidor exige novo login.
+## Funcionamento
 
-## Dados e cópia de segurança
+Cada votação recebida contém exatamente uma escolha em cada uma das nove categorias. Os votos são gravados juntos. Repetir o mesmo envio retorna o comprovante original e não duplica a contagem. Não altere a ordem das categorias ou indicados durante a coleta.
 
-Os dados ficam em `.data/votacao.sqlite`. A pasta `.data/`, a senha, os logs e os votos são ignorados pelo Git e não são servidos pela aplicação. Para uma cópia simples e consistente, pare o servidor antes de copiar a pasta `.data` inteira para um local privado. Não exclua essa pasta durante a votação.
+O identificador fica no navegador. Isso evita repetição acidental no mesmo navegador, mas não garante um voto por pessoa: limpar os dados ou usar outro aparelho permite outra participação. O projeto não coleta nome, e-mail ou telefone dos participantes.
 
-O controle evita duplicação acidental pelo mesmo navegador e identifica reenvios da mesma cédula. Não garante um voto por pessoa: limpar os dados do navegador ou usar outro aparelho permite votar novamente. Cada votação recebida contém nove escolhas e é gravada de uma vez. Não altere a ordem das categorias ou indicados depois de iniciar a coleta.
+## Publicação da interface
 
-## GitHub Pages
+O workflow `.github/workflows/pages.yml` testa o código e publica `index.html`, `admin.html` e `assets/` no GitHub Pages ao atualizar `main`. O servidor online tem publicação independente. Uma alteração em `cloud-api/` precisa ser testada e publicada também na hospedagem Sites.
 
-O código também está em https://github.com/BTGforbies/Votacao_IBA. O GitHub Pages publica a interface estática, que informa o uso da rede interna. Ele não executa o servidor Node nem acessa o SQLite deste computador. Para a votação real, compartilhe o endereço da rede interna. A cópia do painel no Pages não permite login nem mostra votos locais.
+## Versão local de contingência
+
+`server.mjs` e os iniciadores do Windows preservam a versão local anterior, que usa SQLite em `.data/votacao.sqlite`. Ela exige o computador ligado e acesso pela mesma rede. O banco local é separado do online: para a votação oficial, compartilhe o link do GitHub Pages e consulte o painel online.
+
+As senhas, votos locais, logs e arquivos de teste em `.data/` e `.qa/` são ignorados pelo Git e não são publicados. Não remova esses arquivos se precisar preservar os registros locais anteriores.
 
 ## Testes
 
 Com Node.js 24 e Chrome/Chromium:
 
 ```sh
-node --test tests/server.test.mjs
+node --test tests/server.test.mjs tests/cloud-api.test.mjs
 node tests/smoke.mjs
 ```
 
-Os testes usam bancos temporários e uma API de ensaio. Verificam gravação, reenvio, validação, permissões do painel, proteção de origem, persistência após reiniciar, bloqueio após encerrar, progresso, revisão, login, liderança, empates, falhas e celular. Nenhum voto de teste é gravado na eleição em uso. `BROWSER_PATH` permite indicar outro navegador.
+Os testes usam bancos temporários e APIs de ensaio. Verificam gravação, reenvio, validação, permissões, CORS, login, contagem, encerramento, progresso, revisão, empates, falhas e layout em celular. Não criam votos na eleição em uso. `BROWSER_PATH` permite indicar outro navegador.

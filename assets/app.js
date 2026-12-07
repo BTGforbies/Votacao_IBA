@@ -1,5 +1,6 @@
 import { categories } from './categories.js';
 import { config } from './config.js';
+import { apiFetch } from './api-client.js';
 
 const $ = (id) => document.getElementById(id);
 const configured = config.apiEnabled === true;
@@ -151,7 +152,7 @@ async function submit() {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 20000);
   try {
-    const response = await fetch('./api/ballots', {
+    const response = await apiFetch('/api/ballots', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ p_ballot_id: state.id, p_election_id: config.electionId, p_choices: state.votes }),
@@ -214,7 +215,7 @@ async function checkStatus() {
   statusBusy = true;
   $('retry-status').disabled = true;
   try {
-    const response = await fetch('./api/status', { cache: 'no-store', signal: AbortSignal.timeout(8000) });
+    const response = await apiFetch('/api/status', { cache: 'no-store', signal: AbortSignal.timeout(8000) });
     const status = await response.json();
     if (!response.ok || typeof status.is_open !== 'boolean' || status.election_id !== config.electionId) throw new Error('Status inválido');
     $('mode').textContent = status.is_open ? 'Votação oficial' : 'Votação encerrada';
@@ -242,4 +243,7 @@ if (configured && !demo) {
   checkStatus();
   setInterval(() => { if (!document.hidden) checkStatus(); }, 15000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) checkStatus(); });
+} else if (!demo) {
+  $('mode').textContent = 'Votação em rede interna';
+  $('mode-note').textContent = 'Para votar, abra o endereço da rede interna fornecido pela organização.';
 }

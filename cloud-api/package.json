@@ -1,0 +1,9 @@
+{
+  "name": "iba-voting-api",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "db:generate": "node generate-schema.mjs",
+    "build": "node build.mjs"
+  }
+}

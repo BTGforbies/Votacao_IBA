@@ -21,12 +21,19 @@ let mockOpen = true;
 let mockBallots = 0;
 let mockTie = false;
 let closeFails = false;
+let remoteBearerUsed = false;
 let browser;
 let ws;
 const errors = [];
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const server = createServer(async (req, res) => {
-  res.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; object-src 'none'");
+  res.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self' http://localhost:*; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; object-src 'none'");
+  if (req.headers.origin) {
+    res.setHeader('Access-Control-Allow-Origin', req.headers.origin);
+    res.setHeader('Access-Control-Allow-Methods', 'GET,POST,OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type,Authorization');
+  }
+  if (req.method === 'OPTIONS') { res.writeHead(204).end(); return; }
   try {
     const path = new URL(req.url, 'http://localhost').pathname;
     if (path === '/api/status') {
@@ -40,10 +47,12 @@ const server = createServer(async (req, res) => {
         let body = ''; for await (const part of req) body += part;
         const input = JSON.parse(body);
         if (input.username !== 'admin' || input.password !== 'test-password') { res.writeHead(401).end(JSON.stringify({ message: 'Usuário ou senha incorretos.' })); return; }
-        res.setHeader('Set-Cookie', 'iba_session=test-session; HttpOnly; SameSite=Strict; Path=/');
-        res.end(JSON.stringify({ authenticated: true })); return;
+        if (mode !== 'cloud') res.setHeader('Set-Cookie', 'iba_session=test-session; HttpOnly; SameSite=Strict; Path=/');
+        res.end(JSON.stringify({ authenticated: true, ...(mode === 'cloud' ? { access_token: 'cloud-session-test' } : {}) })); return;
       }
-      if (!req.headers.cookie?.includes('iba_session=test-session')) { res.writeHead(401).end(JSON.stringify({ message: 'Entre novamente.' })); return; }
+      const remoteAuth = mode === 'cloud' && req.headers.authorization === 'Bearer cloud-session-test';
+      if (remoteAuth) { remoteBearerUsed = true; assert.equal(req.headers.cookie, undefined); }
+      if (!remoteAuth && !req.headers.cookie?.includes('iba_session=test-session')) { res.writeHead(401).end(JSON.stringify({ message: 'Entre novamente.' })); return; }
       if (path === '/api/admin/logout') {
         res.setHeader('Set-Cookie', 'iba_session=; Max-Age=0; Path=/');
         res.end(JSON.stringify({ authenticated: false })); return;
@@ -72,7 +81,7 @@ const server = createServer(async (req, res) => {
     }
     if (path === '/assets/config.js') {
       res.setHeader('Content-Type', 'text/javascript');
-      res.end(`export const config = ${JSON.stringify({ demo: mode === 'demo', apiEnabled: mode === 'live', electionId: 'iba-test' })}`);
+      res.end(`export const config = ${JSON.stringify({ demo: mode === 'demo', apiEnabled: mode === 'live' || mode === 'cloud', ...(mode === 'cloud' ? { apiBase: `http://localhost:${server.address().port}` } : {}), electionId: 'iba-test' })}`);
       return;
     }
     const file = resolve(root, '.' + decodeURIComponent(path === '/' ? '/index.html' : path));
@@ -112,7 +121,7 @@ async function until(expression) {
 const click = (selector) => evaluate(`document.querySelector(${JSON.stringify(selector)}).click()`);
 async function navigate() {
   await command('Page.navigate', { url: origin + '/?mode=' + mode });
-  await until(`document.readyState === 'complete' && document.getElementById('mode')?.textContent === ${JSON.stringify(mode === 'demo' ? 'Votação · Demonstração' : mode === 'live' ? mockOpen ? 'Votação oficial' : 'Votação encerrada' : 'Votação em rede interna')}`);
+  await until(`document.readyState === 'complete' && document.getElementById('mode')?.textContent === ${JSON.stringify(mode === 'demo' ? 'Votação · Demonstração' : mode === 'live' || mode === 'cloud' ? mockOpen ? 'Votação oficial' : 'Votação encerrada' : 'Votação em rede interna')}`);
 }
 async function fillBallot() {
   for (let i = 0; i < 9; i++) {
@@ -245,6 +254,21 @@ try {
   console.log('OK: login, painel, zeros, liderança, empate, celular, confirmação, falha de encerramento, resultado final e saída.');
 
   mockOpen = true;
+  mode = 'cloud';
+  await navigate();
+  await fillBallot();
+  await click('#confirm');
+  await until(`!document.getElementById('done').hidden`);
+  await command('Page.navigate', { url: origin + '/admin.html' });
+  await until(`document.readyState === 'complete' && document.getElementById('login-button') && !document.getElementById('login-button').disabled`);
+  await evaluate(`document.getElementById('password').value='test-password'; document.getElementById('login-button').click();`);
+  await until(`!document.getElementById('dashboard').hidden`);
+  assert.equal(remoteBearerUsed, true);
+  await click('#logout');
+  await until(`!document.getElementById('login-panel').hidden`);
+  console.log('OK: API em outra origem, preflight CORS, votos online e painel com token sem cookies de terceiros.');
+  await evaluate('localStorage.clear()');
+  mode = 'live';
   await command('Page.addScriptToEvaluateOnNewDocument', { source: `Object.defineProperty(window, 'localStorage', { get() { throw new Error('Storage blocked'); } });` });
   await navigate();
   await fillBallot();

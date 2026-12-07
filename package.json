@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "start": "node server.mjs",
-    "test": "node --test tests/server.test.mjs && node tests/smoke.mjs"
+    "test": "node --test tests/server.test.mjs tests/cloud-api.test.mjs && node tests/smoke.mjs"
   },
   "engines": { "node": ">=24" }
 }

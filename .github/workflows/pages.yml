@@ -27,8 +27,12 @@ jobs:
           node --check assets/categories.js
           node --check assets/admin.js
           node --check server.mjs
+          node --check assets/api-client.js
+          node --check cloud-api/worker.mjs
       - name: Testar servidor e banco interno
         run: node --test tests/server.test.mjs
+      - name: Testar serviço online de votos
+        run: node --test tests/cloud-api.test.mjs
       - name: Testar votação no navegador
         run: node tests/smoke.mjs
       - name: Preparar arquivos públicos
