@@ -12,15 +12,21 @@ test('votação interna: gravação, painel protegido, encerramento e persistên
   let app;
   let origin;
   const start = async () => {
-    app = createVotingServer({ dataDirectory: directory, adminPassword: password });
+    app = createVotingServer({ dataDirectory: directory, adminPassword: password, challengeDelayMs: 0 });
     await new Promise((done) => app.server.listen(0, '127.0.0.1', done));
     origin = `http://127.0.0.1:${app.server.address().port}`;
   };
-  const call = (path, payload, cookie, requestOrigin = origin) => fetch(origin + path, {
+  const call = async (path, payload, cookie, requestOrigin = origin) => {
+    if (path === '/api/ballots' && payload && !payload.p_challenge) {
+      const challengeResponse = await call('/api/ballot-challenge', { p_ballot_id: payload.p_ballot_id }, undefined, requestOrigin);
+      payload = { ...payload, p_challenge: (await challengeResponse.json()).challenge };
+    }
+    return fetch(origin + path, {
     method: payload === undefined ? 'GET' : 'POST',
     headers: { ...(payload === undefined ? {} : { 'Content-Type': 'application/json', Origin: requestOrigin }), ...(cookie ? { Cookie: cookie } : {}) },
     ...(payload === undefined ? {} : { body: JSON.stringify(payload) }),
-  });
+    });
+  };
   const login = async () => {
     const response = await call('/api/admin/login', { username: 'admin', password });
     assert.equal(response.status, 200);

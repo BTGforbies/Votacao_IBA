@@ -28,10 +28,51 @@ function signedOut() {
   authenticated = false;
   $('dashboard').hidden = true;
   $('login-panel').hidden = false;
+  $('recovery-panel').hidden = true;
+  $('reset-panel').hidden = true;
   $('logout').hidden = true;
   $('results').replaceChildren();
   $('close-dialog').close();
 }
+
+const resetToken = new URLSearchParams(location.hash.slice(1)).get('reset');
+if (resetToken) {
+  history.replaceState(null, '', location.pathname + location.search);
+  $('login-panel').hidden = true;
+  $('reset-panel').hidden = false;
+}
+$('show-recovery').addEventListener('click', () => {
+  $('login-panel').hidden = true;
+  $('recovery-panel').hidden = false;
+  $('recovery-email').focus();
+});
+$('back-login').addEventListener('click', () => {
+  $('recovery-panel').hidden = true;
+  $('login-panel').hidden = false;
+});
+$('recovery-form').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const button = event.currentTarget.querySelector('button[type="submit"]');
+  button.disabled = true;
+  $('recovery-message').textContent = '';
+  try { $('recovery-message').textContent = (await request('password-reset/request', { email: $('recovery-email').value.trim() })).message; }
+  catch (error) { $('recovery-message').textContent = error.message; }
+  finally { button.disabled = false; }
+});
+$('reset-form').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const button = event.currentTarget.querySelector('button[type="submit"]');
+  button.disabled = true;
+  $('reset-message').textContent = '';
+  try {
+    const result = await request('password-reset/confirm', { token: resetToken, password: $('new-password').value });
+    $('new-password').value = '';
+    $('reset-panel').hidden = true;
+    $('login-panel').hidden = false;
+    $('login-error').textContent = result.message;
+  } catch (error) { $('reset-message').textContent = error.message; }
+  finally { button.disabled = false; }
+});
 
 function render(data) {
   if (typeof data.is_open !== 'boolean' || !Number.isSafeInteger(data.total_ballots) || data.total_ballots < 0 || data.election_id !== config.electionId
@@ -172,7 +213,7 @@ if (!config.apiEnabled) {
   $('username').disabled = true;
   $('password').disabled = true;
 } else {
-  refresh();
+  if (!resetToken) refresh();
   setInterval(() => { if (authenticated && !document.hidden) refresh(); }, 5000);
   document.addEventListener('visibilitychange', () => { if (authenticated && !document.hidden) refresh(); });
 }

@@ -18,6 +18,7 @@ let storageAvailable = true;
 let sending = false;
 let editing = false;
 let votingOpen = null;
+let ballotChallenge = null;
 let state = { votes: categories.map(() => null), step: 0, id: newBallotId(), receipt: null };
 
 const validVotes = (votes) => Array.isArray(votes) && votes.length === categories.length && votes.every((v, i) => v === null || (Number.isInteger(v) && v >= 0 && v < categories[i].nominees.length));
@@ -151,22 +152,35 @@ async function submit() {
   sending = true;
   $('review').setAttribute('aria-busy', 'true');
   $('review').querySelectorAll('button').forEach((button) => { button.disabled = true; });
-  $('confirm').textContent = 'Enviando votos…';
+  $('confirm').textContent = 'Verificando envio…';
   $('send-error').textContent = '';
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 20000);
   try {
+    if (!ballotChallenge || ballotChallenge.id !== state.id || ballotChallenge.expires_at <= Date.now()) {
+      const challengeResponse = await apiFetch('/api/ballot-challenge', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ p_ballot_id: state.id }), signal: controller.signal,
+      });
+      const challengeResult = await challengeResponse.json();
+      if (!challengeResponse.ok) throw new Error(challengeResult.message || 'Não foi possível validar o envio. Tente novamente.');
+      ballotChallenge = { ...challengeResult, id: state.id };
+    }
+    const delay = ballotChallenge.ready_at - Date.now();
+    if (delay > 0) await new Promise((resolve) => setTimeout(resolve, delay));
+    $('confirm').textContent = 'Enviando votos…';
     const response = await apiFetch('/api/ballots', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ p_ballot_id: state.id, p_election_id: config.electionId, p_choices: state.votes }),
+      body: JSON.stringify({ p_ballot_id: state.id, p_election_id: config.electionId, p_choices: state.votes, p_challenge: ballotChallenge.challenge }),
       signal: controller.signal,
     });
     const result = await response.json();
     if (!response.ok) {
       if (result.message?.includes('VOTING_CLOSED')) throw new Error('A votação foi encerrada pela organização.');
       if (result.message?.includes('BALLOT_ALREADY_SUBMITTED')) throw new Error('Esta rodada já foi registrada. Atualize a página para iniciar uma nova participação.');
-      throw new Error('Não foi possível registrar os votos. Tente novamente em alguns instantes.');
+      if (result.message?.includes('DESAFIO_')) ballotChallenge = null;
+      throw new Error(result.message || 'Não foi possível registrar os votos. Tente novamente em alguns instantes.');
     }
     if (!result || result.receipt !== state.id || typeof result.submitted_at !== 'string') throw new Error('O serviço não confirmou o recebimento. Tente enviar novamente.');
     state.receipt = result.receipt;
@@ -199,6 +213,7 @@ $('restart').addEventListener('click', async () => {
   }
   editing = false;
   state = { votes: categories.map(() => null), step: 0, id: newBallotId(), receipt: null };
+  ballotChallenge = null;
   renderCategory();
   $('restart').disabled = false;
 });

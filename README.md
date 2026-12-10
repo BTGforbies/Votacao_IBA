@@ -26,7 +26,13 @@ Não há botão para reabrir a eleição ou apagar votos. Alterações de manute
 
 Cada votação recebida contém exatamente uma escolha em cada uma das nove categorias. Os votos são gravados juntos. Repetir o mesmo envio retorna o comprovante original e não duplica a contagem. Não altere a ordem das categorias ou indicados durante a coleta.
 
-As participações são livres: a mesma pessoa pode concluir quantas rodadas quiser, sem sair do navegador. Após o comprovante, **Votar novamente** inicia uma nova rodada com as escolhas vazias. O identificador muda a cada nova rodada; tentar novamente um envio cuja resposta se perdeu mantém o identificador anterior e não soma uma rodada por acidente. O projeto não coleta nome, e-mail ou telefone dos participantes.
+Após o comprovante, **Votar novamente** inicia uma nova rodada com as escolhas vazias. O identificador muda a cada nova rodada; tentar novamente um envio cuja resposta se perdeu mantém o identificador anterior e não soma uma rodada por acidente. Para reduzir envios automatizados, a API exige um desafio de uso único vinculado à rodada e à conexão, com cinco segundos de espera e validade de 15 minutos. Cada conexão pode solicitar até 30 desafios por hora e registrar até 12 rodadas por hora e 30 por dia. Redes compartilhadas dividem esses limites. O projeto não coleta nome, e-mail ou telefone dos participantes; a API guarda somente um identificador criptográfico temporário da conexão para aplicar os limites. Esses controles reduzem abuso, mas não garantem que todo bot será bloqueado.
+
+## Recuperação de senha
+
+O painel possui um fluxo de redefinição que envia um link de uso único ao e-mail autorizado, válido por 15 minutos. O endereço autorizado fica no segredo de hospedagem `ADMIN_RECOVERY_EMAIL`. Após uma redefinição, todas as sessões anteriores são invalidadas. O fluxo só fica operacional quando a hospedagem também tiver `RESEND_API_KEY` e `RESET_FROM_EMAIL` (um remetente de domínio verificado no Resend). Sem esses dois valores, o pedido retorna que a recuperação ainda não está configurada. Não coloque a chave de envio no GitHub.
+
+O segredo `RATE_LIMIT_KEY` é obrigatório para a proteção da API online e deve ser uma sequência aleatória longa. A migração `0002_security.sql` cria as tabelas de desafios, limites e recuperação sem alterar os votos existentes. A publicação da API deve ocorrer antes da atualização do GitHub Pages, porque a nova interface solicita `/api/ballot-challenge` ao enviar votos.
 
 ## Capacidade e tráfego
 
@@ -42,7 +48,7 @@ O workflow `.github/workflows/pages.yml` testa o código e publica `index.html`,
 
 `server.mjs` e os iniciadores do Windows preservam a versão local anterior, que usa SQLite em `.data/votacao.sqlite`. Ela exige o computador ligado e acesso pela mesma rede. O banco local é separado do online: para a votação oficial, compartilhe o link do GitHub Pages e consulte o painel online.
 
-As senhas, votos locais, logs e arquivos de teste em `.data/` e `.qa/` são ignorados pelo Git e não são publicados. Não remova esses arquivos se precisar preservar os registros locais anteriores.
+As senhas, votos locais, logs e arquivos de teste em `.data/` e `.qa/` são ignorados pelo Git e não são publicados. Não remova esses arquivos se precisar preservar os registros locais anteriores. O servidor local também exige desafio e limita rodadas por conexão; sua senha continua no banco local, separada da recuperação por e-mail da API online.
 
 ## Testes
 

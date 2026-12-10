@@ -67,6 +67,11 @@ const server = createServer(async (req, res) => {
         results: Array.from({ length: 36 }, (_, index) => ({ category_index: Math.floor(index / 4), nominee_index: index % 4, votes: index % 4 === 0 ? mockBallots - (mockTie ? mockBallots / 2 : 0) : index % 4 === 1 && mockTie ? mockBallots / 2 : 0 })) }));
       return;
     }
+    if (path === '/api/ballot-challenge') {
+      res.setHeader('Content-Type', 'application/json');
+      res.end(JSON.stringify({ challenge: 'test-challenge', ready_at: Date.now(), expires_at: Date.now() + 900000 }));
+      return;
+    }
     if (path === '/api/ballots') {
       let body = '';
       for await (const part of req) body += part;
