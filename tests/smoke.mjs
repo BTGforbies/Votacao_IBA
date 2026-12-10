@@ -45,6 +45,12 @@ const server = createServer(async (req, res) => {
     }
     if (path.startsWith('/api/admin/')) {
       res.setHeader('Content-Type', 'application/json');
+      if (path === '/api/admin/password-reset/confirm') {
+        let body = ''; for await (const part of req) body += part;
+        const input = JSON.parse(body);
+        if (input.code !== 'test-only-recovery-code' || input.password.length < 12) { res.writeHead(401).end(JSON.stringify({ message: 'Código inválido ou já utilizado.' })); return; }
+        res.end(JSON.stringify({ message: 'Senha redefinida. Entre com a nova senha.' })); return;
+      }
       if (path === '/api/admin/login') {
         let body = ''; for await (const part of req) body += part;
         const input = JSON.parse(body);
@@ -293,6 +299,12 @@ try {
   await until(`!document.getElementById('done').hidden`);
   await command('Page.navigate', { url: origin + '/admin.html' });
   await until(`document.readyState === 'complete' && document.getElementById('login-button') && !document.getElementById('login-button').disabled`);
+  await click('#show-recovery');
+  await evaluate(`document.getElementById('recovery-code').value='wrong'; document.getElementById('recovery-password').value='new-test-password-123'; document.querySelector('#recovery-form button[type=submit]').click();`);
+  await until(`document.getElementById('recovery-message').textContent.includes('inválido')`);
+  await evaluate(`document.getElementById('recovery-code').value='test-only-recovery-code'; document.querySelector('#recovery-form button[type=submit]').click();`);
+  await until(`!document.getElementById('login-panel').hidden`);
+  assert.match(await evaluate(`document.getElementById('login-error').textContent`), /Senha redefinida/);
   await evaluate(`document.getElementById('password').value='test-password'; document.getElementById('login-button').click();`);
   await until(`!document.getElementById('dashboard').hidden`);
   assert.equal(remoteBearerUsed, true);

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
-import { pbkdf2Sync, randomUUID } from 'node:crypto';
+import { createHash, pbkdf2Sync, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import worker from '../cloud-api/worker.mjs';
 import { categories } from '../assets/categories.js';
@@ -146,12 +146,11 @@ test('desafio vinculado à conexão e redefinição de senha de uso único', asy
   const sqlite = new DatabaseSync(':memory:');
   for (const file of ['0000_voting.sql', '0001_incremental_results.sql', '0002_security.sql']) sqlite.exec(readFileSync(new URL(`../cloud-api/drizzle/${file}`, import.meta.url), 'utf8'));
   const password = 'old-test-password-123';
-  const env = { DB: databaseAdapter(sqlite), ADMIN_PASSWORD_SALT: 'security-test-salt', ADMIN_PASSWORD_HASH: pbkdf2Sync(password, 'security-test-salt', 100000, 32, 'sha256').toString('hex'), RATE_LIMIT_KEY: 'security-test-rate-key', ANTIBOT_TEST_DELAY_MS: '0', ADMIN_RECOVERY_EMAIL: 'admin@example.test', RESEND_API_KEY: 'test-key', RESET_FROM_EMAIL: 'voting@example.test' };
+  const recoveryCode = 'test-only-recovery-code';
+  const env = { DB: databaseAdapter(sqlite), ADMIN_PASSWORD_SALT: 'security-test-salt', ADMIN_PASSWORD_HASH: pbkdf2Sync(password, 'security-test-salt', 100000, 32, 'sha256').toString('hex'), RATE_LIMIT_KEY: 'security-test-rate-key', ANTIBOT_TEST_DELAY_MS: '0', RECOVERY_CODE_HASH: createHash('sha256').update(recoveryCode).digest('hex') };
   const origin = 'https://btgforbies.github.io';
   const call = (path, payload, ip = '192.0.2.10') => worker.fetch(new Request(`https://api.example.test${path}`, { method: 'POST', headers: { Origin: origin, 'CF-Connecting-IP': ip, 'Content-Type': 'application/json' }, body: JSON.stringify(payload) }), env);
   const ballot = { p_ballot_id: randomUUID(), p_election_id: 'iba-melhores-do-ano-2026', p_choices: [0,1,2,3,0,1,2,3,0] };
-  const originalFetch = globalThis.fetch;
-  let mail;
   try {
     assert.equal((await call('/api/ballots', ballot)).status, 403);
     const challenge = await (await call('/api/ballot-challenge', { p_ballot_id: ballot.p_ballot_id })).json();
@@ -165,15 +164,12 @@ test('desafio vinculado à conexão e redefinição de senha de uso único', asy
       const response = await call('/api/ballots', { ...ballot, p_ballot_id: id, p_challenge: next.challenge });
       assert.equal(response.status, i === 11 ? 429 : 201);
     }
-    globalThis.fetch = async (_url, options) => { mail = JSON.parse(options.body); return new Response('{}', { status: 200 }); };
-    assert.equal((await call('/api/admin/password-reset/request', { email: 'wrong@example.test' })).status, 200);
-    assert.equal(mail, undefined);
-    assert.equal((await call('/api/admin/password-reset/request', { email: 'admin@example.test' })).status, 200);
-    assert.equal(mail.to[0], 'admin@example.test');
-    const token = new URL(mail.text.match(/https:\/\/\S+/)[0]).hash.slice(7);
-    assert.equal((await call('/api/admin/password-reset/confirm', { token, password: 'new-test-password-123' })).status, 200);
-    assert.equal((await call('/api/admin/password-reset/confirm', { token, password: 'another-password-123' })).status, 400);
+    const priorSession = (await (await call('/api/admin/login', { username: 'admin', password })).json()).access_token;
+    assert.equal((await call('/api/admin/password-reset/confirm', { code: 'wrong-code', password: 'new-test-password-123' })).status, 401);
+    assert.equal((await call('/api/admin/password-reset/confirm', { code: recoveryCode, password: 'new-test-password-123' })).status, 200);
+    assert.equal((await call('/api/admin/password-reset/confirm', { code: recoveryCode, password: 'another-password-123' })).status, 401);
+    assert.equal((await worker.fetch(new Request('https://api.example.test/api/admin/dashboard', { headers: { Origin: origin, Authorization: `Bearer ${priorSession}` } }), env)).status, 401);
     assert.equal((await call('/api/admin/login', { username: 'admin', password })).status, 401);
     assert.equal((await call('/api/admin/login', { username: 'admin', password: 'new-test-password-123' })).status, 200);
-  } finally { globalThis.fetch = originalFetch; sqlite.close(); }
+  } finally { sqlite.close(); }
 });

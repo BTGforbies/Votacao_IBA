@@ -30,7 +30,7 @@ Após o comprovante, **Votar novamente** inicia uma nova rodada com as escolhas 
 
 ## Recuperação de senha
 
-O painel possui um fluxo de redefinição que envia um link de uso único ao e-mail autorizado, válido por 15 minutos. O endereço autorizado fica no segredo de hospedagem `ADMIN_RECOVERY_EMAIL`. Após uma redefinição, todas as sessões anteriores são invalidadas. O fluxo só fica operacional quando a hospedagem também tiver `RESEND_API_KEY` e `RESET_FROM_EMAIL` (um remetente de domínio verificado no Resend). Sem esses dois valores, o pedido retorna que a recuperação ainda não está configurada. Não coloque a chave de envio no GitHub.
+No painel, **Esqueci a senha** abre um formulário para digitar o código de recuperação e escolher uma nova senha de pelo menos 12 caracteres. O código é de uso único: após a redefinição, todas as sessões anteriores são invalidadas e esse código não pode ser usado novamente. O serviço limita tentativas por conexão e globalmente. Configure o hash SHA-256 do código como segredo de hospedagem `RECOVERY_CODE_HASH`. Nunca coloque o código nem seu hash nos arquivos públicos. Para permitir outra recuperação depois do primeiro uso, configure um novo código e atualize o segredo. O fluxo não usa e-mail ou serviço externo de envio.
 
 O segredo `RATE_LIMIT_KEY` é obrigatório para a proteção da API online e deve ser uma sequência aleatória longa. A migração `0002_security.sql` cria as tabelas de desafios, limites e recuperação sem alterar os votos existentes. A publicação da API deve ocorrer antes da atualização do GitHub Pages, porque a nova interface solicita `/api/ballot-challenge` ao enviar votos.
 

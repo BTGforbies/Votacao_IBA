@@ -174,37 +174,28 @@ export default {
         }
         throw failure('VOTING_CLOSED', 409);
       }
-      if (url.pathname === '/api/admin/password-reset/request' && request.method === 'POST') {
-        if (!env.ADMIN_RECOVERY_EMAIL || !env.RESEND_API_KEY || !env.RESET_FROM_EMAIL) throw failure('Recuperação por e-mail ainda não configurada.', 503);
-        const input = await parseBody(request);
-        const ip = await clientKey(request, env);
-        await db.prepare('DELETE FROM password_resets WHERE expires_at <= ?').bind(Date.now()).run();
-        await rateLimit(db, `reset:${ip}`, 3, 3600000);
-        const accepted = { message: 'Se o e-mail estiver autorizado, você receberá instruções para redefinir a senha.' };
-        if (typeof input.email !== 'string' || input.email.trim().toLowerCase() !== env.ADMIN_RECOVERY_EMAIL.toLowerCase()) return respond(200, accepted);
-        const token = randomToken();
-        const tokenHash = await digest(token);
-        await db.prepare('INSERT INTO password_resets(token_hash, expires_at) VALUES (?, ?)').bind(tokenHash, Date.now() + 900000).run();
-        const link = `${env.FRONTEND_ADMIN_URL || 'https://btgforbies.github.io/Votacao_IBA/admin.html'}#reset=${encodeURIComponent(token)}`;
-        const mailed = await fetch('https://api.resend.com/emails', { method: 'POST', headers: { Authorization: `Bearer ${env.RESEND_API_KEY}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ from: env.RESET_FROM_EMAIL, to: [env.ADMIN_RECOVERY_EMAIL], subject: 'Redefinir senha da votação IBA', text: `Use este link em até 15 minutos para escolher uma nova senha:\n\n${link}\n\nSe você não solicitou a mudança, ignore esta mensagem.` }) });
-        if (!mailed.ok) throw failure('Não foi possível enviar o e-mail agora.', 503);
-        return respond(200, accepted);
-      }
       if (url.pathname === '/api/admin/password-reset/confirm' && request.method === 'POST') {
-        if (!env.ADMIN_RECOVERY_EMAIL || !env.RESEND_API_KEY || !env.RESET_FROM_EMAIL) throw failure('Recuperação por e-mail ainda não configurada.', 503);
-        const { token, password } = await parseBody(request);
-        if (typeof token !== 'string' || !/^[a-zA-Z0-9_-]{43}$/.test(token) || typeof password !== 'string' || password.length < 12 || password.length > 200) throw failure('Link inválido ou senha muito curta. Use pelo menos 12 caracteres.');
+        if (!/^[a-f0-9]{64}$/i.test(env.RECOVERY_CODE_HASH || '')) throw failure('Código de recuperação não configurado.', 503);
+        const { code, password } = await parseBody(request);
+        if (typeof code !== 'string' || code.length > 100 || typeof password !== 'string' || password.length < 12 || password.length > 200) throw failure('Código inválido ou senha muito curta. Use pelo menos 12 caracteres.');
+        const ip = await clientKey(request, env);
+        await rateLimit(db, `reset:${ip}`, 5, 900000);
+        await rateLimit(db, 'reset:global', 100, 3600000);
         const now = Date.now();
-        const tokenHash = await digest(token);
+        const tokenHash = await digest(code);
+        let difference = tokenHash.length ^ env.RECOVERY_CODE_HASH.length;
+        for (let i = 0; i < tokenHash.length; i++) difference |= tokenHash.charCodeAt(i) ^ (env.RECOVERY_CODE_HASH.charCodeAt(i) || 0);
+        if (difference !== 0) throw failure('Código inválido ou já utilizado.', 401);
         const salt = randomToken();
         const hash = await passwordHash(password, salt);
         const useMarker = randomToken();
         const changed = await db.batch([
+          db.prepare('INSERT OR IGNORE INTO password_resets(token_hash, expires_at) VALUES (?, ?)').bind(tokenHash, Number.MAX_SAFE_INTEGER),
           db.prepare('UPDATE password_resets SET used_at = ? WHERE token_hash = ? AND used_at IS NULL AND expires_at > ? RETURNING token_hash').bind(useMarker, tokenHash, now),
           db.prepare('INSERT INTO admin_credentials(username, salt, hash) SELECT ?, ?, ? WHERE EXISTS (SELECT 1 FROM password_resets WHERE token_hash = ? AND used_at = ?) ON CONFLICT(username) DO UPDATE SET salt = excluded.salt, hash = excluded.hash').bind('admin', salt, hash, tokenHash, useMarker),
           db.prepare('DELETE FROM admin_sessions WHERE EXISTS (SELECT 1 FROM password_resets WHERE token_hash = ? AND used_at = ?)').bind(tokenHash, useMarker),
         ]);
-        if (!changed[0].results.length) throw failure('Link inválido ou expirado.', 400);
+        if (!changed[1].results.length) throw failure('Código inválido ou já utilizado.', 401);
         return respond(200, { message: 'Senha redefinida. Entre com a nova senha.' });
       }
       if (url.pathname === '/api/admin/login' && request.method === 'POST') {

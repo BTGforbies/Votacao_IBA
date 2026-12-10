@@ -22,13 +22,9 @@
     <button id="show-recovery" type="button">Esqueci a senha</button>
   </section>
   <section class="panel login-panel" id="recovery-panel" hidden>
-    <h2>Redefinir senha</h2><p>Informe o e-mail autorizado para receber um link válido por 15 minutos.</p>
-    <form id="recovery-form"><label for="recovery-email">E-mail</label><input id="recovery-email" type="email" autocomplete="email" required><button class="primary login-button" type="submit">Enviar link</button><p class="error" id="recovery-message" role="status"></p></form>
+    <h2>Redefinir senha</h2><p>Digite o código de recuperação e escolha uma nova senha com pelo menos 12 caracteres. O código só pode ser usado uma vez.</p>
+    <form id="recovery-form"><label for="recovery-code">Código de recuperação</label><input id="recovery-code" type="password" autocomplete="off" required maxlength="100"><label for="recovery-password">Nova senha</label><input id="recovery-password" type="password" autocomplete="new-password" required minlength="12" maxlength="200"><button class="primary login-button" type="submit">Redefinir senha</button><p class="error" id="recovery-message" role="status"></p></form>
     <button id="back-login" type="button">Voltar ao login</button>
-  </section>
-  <section class="panel login-panel" id="reset-panel" hidden>
-    <h2>Escolher nova senha</h2><p>Use pelo menos 12 caracteres.</p>
-    <form id="reset-form"><label for="new-password">Nova senha</label><input id="new-password" type="password" autocomplete="new-password" required minlength="12" maxlength="200"><button class="primary login-button" type="submit">Salvar nova senha</button><p class="error" id="reset-message" role="status"></p></form>
   </section>
   <section id="dashboard" hidden aria-label="Resultados da votação">
     <div class="dashboard-toolbar"><div><span class="badge" id="election-status">Consultando votação</span><p class="subtle" id="updated">Aguardando primeira atualização</p></div><div class="toolbar-actions"><button id="refresh" type="button">Atualizar</button><button class="danger" id="close-voting" type="button" disabled>Encerrar votação</button></div></div>
