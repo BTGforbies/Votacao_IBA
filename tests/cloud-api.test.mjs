@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
-import { createHash, pbkdf2Sync, randomUUID } from 'node:crypto';
+import { createHash, createHmac, pbkdf2Sync, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import worker from '../cloud-api/worker.mjs';
 import { categories } from '../assets/categories.js';
@@ -35,16 +35,12 @@ test('API online: CORS, autenticação, votos, apuração e encerramento atômic
   sqlite.exec(readFileSync(new URL('../cloud-api/drizzle/0002_security.sql', import.meta.url), 'utf8'));
   const adapter = databaseAdapter(sqlite);
   const password = 'test-password-736351';
-  const env = { DB: adapter, ADMIN_PASSWORD_SALT: 'salt-for-local-tests', ADMIN_PASSWORD_HASH: pbkdf2Sync(password, 'salt-for-local-tests', 100000, 32, 'sha256').toString('hex'), RATE_LIMIT_KEY: 'test-only-rate-key', ANTIBOT_TEST_DELAY_MS: '0', ANTIBOT_TEST_LIMITS: 'unlimited' };
+  const env = { DB: adapter, ADMIN_PASSWORD_SALT: 'salt-for-local-tests', ADMIN_PASSWORD_HASH: pbkdf2Sync(password, 'salt-for-local-tests', 100000, 32, 'sha256').toString('hex') };
   const origin = 'https://btgforbies.github.io';
   const call = async (path, payload, token, requestOrigin = origin) => {
-    if (path === '/api/ballots' && payload && !payload.p_challenge) {
-      const challengeResponse = await call('/api/ballot-challenge', { p_ballot_id: payload.p_ballot_id }, undefined, requestOrigin);
-      payload = { ...payload, p_challenge: (await challengeResponse.json()).challenge };
-    }
     return worker.fetch(new Request(`https://api.example.test${path}`, {
     method: payload === undefined ? 'GET' : 'POST',
-    headers: { Origin: requestOrigin, 'CF-Connecting-IP': '192.0.2.1', ...(payload === undefined ? {} : { 'Content-Type': 'application/json' }), ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+    headers: { Origin: requestOrigin, ...(payload === undefined ? {} : { 'Content-Type': 'application/json' }), ...(token ? { Authorization: `Bearer ${token}` } : {}) },
     ...(payload === undefined ? {} : { body: JSON.stringify(payload) }),
     }), env);
   };
@@ -121,7 +117,7 @@ test('apuração incremental preserva os votos anteriores à migração e incorp
   sqlite.exec(readFileSync(new URL('../cloud-api/drizzle/0001_incremental_results.sql', import.meta.url), 'utf8'));
   sqlite.exec(readFileSync(new URL('../cloud-api/drizzle/0002_security.sql', import.meta.url), 'utf8'));
   const password = 'migration-test-password';
-  const env = { DB: databaseAdapter(sqlite), ADMIN_PASSWORD_SALT: 'test-salt', ADMIN_PASSWORD_HASH: pbkdf2Sync(password, 'test-salt', 100000, 32, 'sha256').toString('hex'), RATE_LIMIT_KEY: 'test-only-rate-key', ANTIBOT_TEST_DELAY_MS: '0' };
+  const env = { DB: databaseAdapter(sqlite), ADMIN_PASSWORD_SALT: 'test-salt', ADMIN_PASSWORD_HASH: pbkdf2Sync(password, 'test-salt', 100000, 32, 'sha256').toString('hex') };
   const call = (path, payload, token) => worker.fetch(new Request('https://api.example.test/api/admin/' + path, {
     method: payload === undefined ? 'GET' : 'POST',
     headers: { Origin: 'https://btgforbies.github.io', ...(payload === undefined ? {} : { 'Content-Type': 'application/json' }), ...(token ? { Authorization: `Bearer ${token}` } : {}) },
@@ -142,28 +138,34 @@ test('apuração incremental preserva os votos anteriores à migração e incorp
   } finally { sqlite.close(); }
 });
 
-test('desafio vinculado à conexão e redefinição de senha de uso único', async () => {
+test('rodadas livres sem desafio, compatibilidade e recuperação de senha de uso único', async () => {
   const sqlite = new DatabaseSync(':memory:');
   for (const file of ['0000_voting.sql', '0001_incremental_results.sql', '0002_security.sql']) sqlite.exec(readFileSync(new URL(`../cloud-api/drizzle/${file}`, import.meta.url), 'utf8'));
   const password = 'old-test-password-123';
   const recoveryCode = 'test-only-recovery-code';
-  const env = { DB: databaseAdapter(sqlite), ADMIN_PASSWORD_SALT: 'security-test-salt', ADMIN_PASSWORD_HASH: pbkdf2Sync(password, 'security-test-salt', 100000, 32, 'sha256').toString('hex'), RATE_LIMIT_KEY: 'security-test-rate-key', ANTIBOT_TEST_DELAY_MS: '0', RECOVERY_CODE_HASH: createHash('sha256').update(recoveryCode).digest('hex') };
+  const env = { DB: databaseAdapter(sqlite), ADMIN_PASSWORD_SALT: 'security-test-salt', ADMIN_PASSWORD_HASH: pbkdf2Sync(password, 'security-test-salt', 100000, 32, 'sha256').toString('hex'), RATE_LIMIT_KEY: 'security-test-rate-key', RECOVERY_CODE_HASH: createHash('sha256').update(recoveryCode).digest('hex') };
   const origin = 'https://btgforbies.github.io';
   const call = (path, payload, ip = '192.0.2.10') => worker.fetch(new Request(`https://api.example.test${path}`, { method: 'POST', headers: { Origin: origin, 'CF-Connecting-IP': ip, 'Content-Type': 'application/json' }, body: JSON.stringify(payload) }), env);
   const ballot = { p_ballot_id: randomUUID(), p_election_id: 'iba-melhores-do-ano-2026', p_choices: [0,1,2,3,0,1,2,3,0] };
   try {
-    assert.equal((await call('/api/ballots', ballot)).status, 403);
+    assert.equal((await call('/api/ballots', ballot)).status, 201);
     const challenge = await (await call('/api/ballot-challenge', { p_ballot_id: ballot.p_ballot_id })).json();
-    assert.equal((await call('/api/ballots', { ...ballot, p_challenge: challenge.challenge }, '192.0.2.11')).status, 403);
-    assert.equal((await call('/api/ballots', { ...ballot, p_challenge: challenge.challenge })).status, 201);
+    assert.ok(challenge.ready_at <= Date.now());
+    assert.equal((await call('/api/ballots', { ...ballot, p_challenge: challenge.challenge }, '192.0.2.11')).status, 200);
     assert.equal((await call('/api/ballots', { ...ballot, p_challenge: challenge.challenge })).status, 200);
-    assert.equal((await call('/api/ballots', { ...ballot, p_ballot_id: randomUUID(), p_challenge: challenge.challenge })).status, 403);
-    for (let i = 0; i < 12; i++) {
+    assert.equal((await call('/api/ballots', { ...ballot, p_ballot_id: randomUUID(), p_challenge: challenge.challenge })).status, 201);
+    // Limites antigos já esgotados não podem impedir novas rodadas.
+    const connection = createHmac('sha256', env.RATE_LIMIT_KEY).update('192.0.2.10').digest('hex');
+    for (const prefix of ['vote-hour', 'vote-day', 'challenge']) sqlite.prepare('INSERT INTO abuse_limits(key, attempts, expires_at) VALUES (?, ?, ?)').run(`${prefix}:${connection}`, 100000, Date.now() + 86400000);
+    for (let i = 0; i < 40; i++) {
       const id = randomUUID();
       const next = await (await call('/api/ballot-challenge', { p_ballot_id: id })).json();
       const response = await call('/api/ballots', { ...ballot, p_ballot_id: id, p_challenge: next.challenge });
-      assert.equal(response.status, i === 11 ? 429 : 201);
+      assert.equal(response.status, 201);
     }
+    const bot = await worker.fetch(new Request('https://api.example.test/api/ballots', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...ballot, p_ballot_id: randomUUID() }) }), { DB: env.DB });
+    assert.equal(bot.status, 201);
+    assert.equal((await worker.fetch(new Request('https://api.example.test/api/admin/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: 'admin', password }) }), env)).status, 403);
     const priorSession = (await (await call('/api/admin/login', { username: 'admin', password })).json()).access_token;
     assert.equal((await call('/api/admin/password-reset/confirm', { code: 'wrong-code', password: 'new-test-password-123' })).status, 401);
     assert.equal((await call('/api/admin/password-reset/confirm', { code: recoveryCode, password: 'new-test-password-123' })).status, 200);

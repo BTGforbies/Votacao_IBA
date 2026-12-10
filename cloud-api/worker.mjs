@@ -9,7 +9,6 @@ const digest = async (value) => hex(await crypto.subtle.digest('SHA-256', encode
 const randomToken = () => btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32)))).replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '');
 const validChoices = (choices) => Array.isArray(choices) && choices.length === categories.length && choices.every((n, i) => Number.isInteger(n) && n >= 0 && n < categories[i].nominees.length);
 const failure = (message, status = 400) => Object.assign(new Error(message), { status });
-const challengeDelay = (env) => env.ANTIBOT_TEST_DELAY_MS === '0' ? 0 : 5000;
 
 async function clientKey(request, env) {
   if (!env.RATE_LIMIT_KEY) throw failure('Proteção da votação não configurada.', 503);
@@ -114,7 +113,7 @@ export default {
       if (origin && !allowed.has(origin)) return respond(403, { message: 'Origem não autorizada.' });
       if (request.method === 'OPTIONS') return respond(204, null);
       if (!url.pathname.startsWith('/api/')) return respond(200, { service: 'Votação IBA', frontend: 'https://btgforbies.github.io/Votacao_IBA/' });
-      if (request.method === 'POST' && !origin) return respond(403, { message: 'Origem não autorizada.' });
+      if (request.method === 'POST' && !origin && url.pathname.startsWith('/api/admin/')) return respond(403, { message: 'Origem não autorizada.' });
       if (!env.DB) throw failure('O banco de votos está indisponível.', 503);
       const db = env.DB.withSession ? env.DB.withSession('first-primary') : env.DB;
       let initialization = initializedDatabases.get(env.DB);
@@ -129,19 +128,12 @@ export default {
       if (url.pathname === '/api/ballot-challenge' && request.method === 'POST') {
         const { p_ballot_id: id } = await parseBody(request);
         if (typeof id !== 'string' || !uuid.test(id)) throw failure('INVALID_BALLOT');
-        const ip = await clientKey(request, env);
         const now = Date.now();
-        await db.batch([
-          db.prepare('DELETE FROM ballot_challenges WHERE expires_at <= ?').bind(now),
-          db.prepare('DELETE FROM abuse_limits WHERE expires_at <= ?').bind(now),
-        ]);
-        await rateLimit(db, `challenge:${ip}`, env.ANTIBOT_TEST_LIMITS === 'unlimited' ? 100000 : 30, 3600000);
-        const token = randomToken();
-        await db.prepare('INSERT INTO ballot_challenges(token_hash, ballot_id, ip_hash, issued_at, expires_at) VALUES (?, ?, ?, ?, ?)').bind(await digest(token), id, ip, now, now + 900000).run();
-        return respond(200, { challenge: token, ready_at: now + challengeDelay(env), expires_at: now + 900000 });
+        // Compatibilidade com abas antigas: o envio não exige mais desafio nem espera.
+        return respond(200, { challenge: randomToken(), ready_at: now, expires_at: now + 900000 });
       }
       if (url.pathname === '/api/ballots' && request.method === 'POST') {
-        const { p_ballot_id: id, p_election_id: election, p_choices: choices, p_challenge: challenge } = await parseBody(request);
+        const { p_ballot_id: id, p_election_id: election, p_choices: choices } = await parseBody(request);
         if (typeof id !== 'string' || !uuid.test(id) || election !== electionId || !validChoices(choices)) throw failure('INVALID_BALLOT');
         const serialized = JSON.stringify(choices);
         const previous = await db.prepare('SELECT id, election_id, choices, submitted_at FROM ballots WHERE id = ?').bind(id).first();
@@ -149,23 +141,13 @@ export default {
           if (previous.election_id !== election || previous.choices !== serialized) throw failure('BALLOT_ALREADY_SUBMITTED', 409);
           return respond(200, { receipt: previous.id, submitted_at: previous.submitted_at });
         }
-        if (typeof challenge !== 'string' || !/^[a-zA-Z0-9_-]{43}$/.test(challenge)) throw failure('DESAFIO_NECESSARIO', 403);
-        const ip = await clientKey(request, env);
-        const now = Date.now();
-        const challengeHash = await digest(challenge);
-        const useMarker = randomToken();
-        const valid = await db.prepare('SELECT token_hash FROM ballot_challenges WHERE token_hash = ? AND ballot_id = ? AND ip_hash = ? AND used_at IS NULL AND expires_at > ? AND issued_at <= ?').bind(challengeHash, id, ip, now, now - challengeDelay(env)).first();
-        if (!valid) throw failure('DESAFIO_INVALIDO', 403);
-        await rateLimit(db, `vote-hour:${ip}`, env.ANTIBOT_TEST_LIMITS === 'unlimited' ? 100000 : 12, 3600000);
-        await rateLimit(db, `vote-day:${ip}`, env.ANTIBOT_TEST_LIMITS === 'unlimited' ? 100000 : 30, 86400000);
         const submittedAt = new Date().toISOString();
         // Condição e gravação no mesmo comando: o encerramento vale mesmo com envios simultâneos.
         const savedBatch = await db.batch([
-          db.prepare('UPDATE ballot_challenges SET used_at = ? WHERE token_hash = ? AND ballot_id = ? AND ip_hash = ? AND used_at IS NULL AND expires_at > ? AND issued_at <= ?').bind(useMarker, challengeHash, id, ip, now, now - challengeDelay(env)),
-          db.prepare('INSERT INTO ballots(id, election_id, choices, submitted_at) SELECT ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM elections WHERE id = ? AND is_open = 1) AND EXISTS (SELECT 1 FROM ballot_challenges WHERE token_hash = ? AND used_at = ?) ON CONFLICT(id) DO NOTHING RETURNING id, submitted_at').bind(id, electionId, serialized, submittedAt, electionId, challengeHash, useMarker),
+          db.prepare('INSERT INTO ballots(id, election_id, choices, submitted_at) SELECT ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM elections WHERE id = ? AND is_open = 1) ON CONFLICT(id) DO NOTHING RETURNING id, submitted_at').bind(id, electionId, serialized, submittedAt, electionId),
           ...summaryStatements(db, id),
         ]);
-        const inserted = savedBatch[1].results[0];
+        const inserted = savedBatch[0].results[0];
         if (inserted) return respond(201, { receipt: inserted.id, submitted_at: inserted.submitted_at });
         const saved = await db.prepare('SELECT * FROM ballots WHERE id = ?').bind(id).first();
         if (saved) {

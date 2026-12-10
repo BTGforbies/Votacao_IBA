@@ -11,7 +11,7 @@ const root = dirname(fileURLToPath(import.meta.url));
 const ELECTION = 'iba-melhores-do-ano-2026';
 const SESSION_MS = 8 * 60 * 60 * 1000;
 
-export function createVotingServer({ dataDirectory = join(root, '.data'), adminPassword, electionId = ELECTION, challengeDelayMs = 5000 } = {}) {
+export function createVotingServer({ dataDirectory = join(root, '.data'), adminPassword, electionId = ELECTION } = {}) {
   mkdirSync(dataDirectory, { recursive: true });
   const db = new DatabaseSync(join(dataDirectory, 'votacao.sqlite'));
   db.exec(`
@@ -36,22 +36,10 @@ export function createVotingServer({ dataDirectory = join(root, '.data'), adminP
   const credential = JSON.parse(credentials.value);
   const sessions = new Map();
   const attempts = new Map();
-  const challenges = new Map();
-  const voteLimits = new Map();
-  const limit = (key, maximum, period) => {
-    const now = Date.now();
-    const previous = voteLimits.get(key);
-    const value = previous?.expires > now ? previous : { count: 0, expires: now + period };
-    value.count++;
-    voteLimits.set(key, value);
-    return value.count <= maximum;
-  };
   const cleanup = setInterval(() => {
     const now = Date.now();
     for (const [key, value] of sessions) if (value <= now) sessions.delete(key);
     for (const [key, value] of attempts) if (value.expires <= now) attempts.delete(key);
-    for (const [key, value] of challenges) if (value.expires <= now) challenges.delete(key);
-    for (const [key, value] of voteLimits) if (value.expires <= now) voteLimits.delete(key);
   }, 60000);
   cleanup.unref();
   const status = () => {
@@ -95,17 +83,15 @@ export function createVotingServer({ dataDirectory = join(root, '.data'), adminP
     try {
       const path = new URL(req.url, 'http://localhost').pathname;
       if (path.startsWith('/api/')) {
-        if (req.method === 'POST' && !sameOrigin(req)) { json(res, 403, { message: 'Origem não autorizada.' }); return; }
+        if (req.method === 'POST' && !sameOrigin(req) && (req.headers.origin || path.startsWith('/api/admin/'))) { json(res, 403, { message: 'Origem não autorizada.' }); return; }
         if (path === '/api/status' && req.method === 'GET') { json(res, 200, status()); return; }
         if (path === '/api/ballot-challenge' && req.method === 'POST') {
           const payload = await body(req);
           if (typeof payload.p_ballot_id !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(payload.p_ballot_id)) { json(res, 400, { message: 'INVALID_BALLOT' }); return; }
-          const ip = req.socket.remoteAddress;
-          if (!limit(`challenge:${ip}`, 30, 3600000)) { json(res, 429, { message: 'Muitas tentativas. Aguarde e tente novamente.' }); return; }
           const token = randomBytes(32).toString('base64url');
           const now = Date.now();
-          challenges.set(token, { id: payload.p_ballot_id, ip, ready: now + challengeDelayMs, expires: now + 900000 });
-          json(res, 200, { challenge: token, ready_at: now + challengeDelayMs, expires_at: now + 900000 }); return;
+          // Mantém abas antigas funcionando sem exigir desafio ou espera no envio.
+          json(res, 200, { challenge: token, ready_at: now, expires_at: now + 900000 }); return;
         }
         if (path === '/api/ballots' && req.method === 'POST') {
           const payload = await body(req);
@@ -122,14 +108,9 @@ export function createVotingServer({ dataDirectory = join(root, '.data'), adminP
             if (existing.election_id !== election || existing.choices !== serialized) { json(res, 409, { message: 'BALLOT_ALREADY_SUBMITTED' }); return; }
             json(res, 200, { receipt: existing.id, submitted_at: existing.submitted_at }); return;
           }
-          const ip = req.socket.remoteAddress;
-          const challenge = challenges.get(payload.p_challenge);
-          if (!challenge || challenge.id !== id || challenge.ip !== ip || challenge.ready > Date.now() || challenge.expires <= Date.now()) { json(res, 403, { message: 'DESAFIO_INVALIDO' }); return; }
-          if (!limit(`vote-hour:${ip}`, 12, 3600000) || !limit(`vote-day:${ip}`, 30, 86400000)) { json(res, 429, { message: 'Muitas tentativas. Aguarde e tente novamente.' }); return; }
           if (!status().is_open) { json(res, 409, { message: 'VOTING_CLOSED' }); return; }
           const submittedAt = new Date().toISOString();
           db.prepare('insert into ballots(id, election_id, choices, submitted_at) values (?, ?, ?, ?)').run(id, electionId, serialized, submittedAt);
-          challenges.delete(payload.p_challenge);
           json(res, 201, { receipt: id, submitted_at: submittedAt }); return;
         }
         if (path === '/api/admin/login' && req.method === 'POST') {

@@ -26,13 +26,13 @@ Não há botão para reabrir a eleição ou apagar votos. Alterações de manute
 
 Cada votação recebida contém exatamente uma escolha em cada uma das nove categorias. Os votos são gravados juntos. Repetir o mesmo envio retorna o comprovante original e não duplica a contagem. Não altere a ordem das categorias ou indicados durante a coleta.
 
-Após o comprovante, **Votar novamente** inicia uma nova rodada com as escolhas vazias. O identificador muda a cada nova rodada; tentar novamente um envio cuja resposta se perdeu mantém o identificador anterior e não soma uma rodada por acidente. Para reduzir envios automatizados, a API exige um desafio de uso único vinculado à rodada e à conexão, com cinco segundos de espera e validade de 15 minutos. Cada conexão pode solicitar até 30 desafios por hora e registrar até 12 rodadas por hora e 30 por dia. Redes compartilhadas dividem esses limites. O projeto não coleta nome, e-mail ou telefone dos participantes; a API guarda somente um identificador criptográfico temporário da conexão para aplicar os limites. Esses controles reduzem abuso, mas não garantem que todo bot será bloqueado.
+As participações são livres: a mesma pessoa pode concluir quantas rodadas quiser. Após o comprovante, **Votar novamente** inicia uma nova rodada com as escolhas vazias e um novo identificador. Não há desafio obrigatório, espera artificial nem limite de rodadas por hora, dia ou conexão. Bots podem enviar diretamente para `/api/ballots`, sem cabeçalho `Origin` nem identificação de IP, usando um UUID novo para cada rodada. Tentar novamente um envio cuja resposta se perdeu mantém o identificador anterior e retorna o comprovante original, sem somar outra rodada por acidente. O projeto não coleta nome, e-mail ou telefone dos participantes. O endpoint `/api/ballot-challenge` permanece apenas para compatibilidade com abas antigas, com liberação imediata e sem limites.
 
 ## Recuperação de senha
 
 No painel, **Esqueci a senha** abre um formulário para digitar o código de recuperação e escolher uma nova senha de pelo menos 12 caracteres. O código é de uso único: após a redefinição, todas as sessões anteriores são invalidadas e esse código não pode ser usado novamente. O serviço limita tentativas por conexão e globalmente. Configure o hash SHA-256 do código como segredo de hospedagem `RECOVERY_CODE_HASH`. Nunca coloque o código nem seu hash nos arquivos públicos. Para permitir outra recuperação depois do primeiro uso, configure um novo código e atualize o segredo. O fluxo não usa e-mail ou serviço externo de envio.
 
-O segredo `RATE_LIMIT_KEY` é obrigatório para a proteção da API online e deve ser uma sequência aleatória longa. A migração `0002_security.sql` cria as tabelas de desafios, limites e recuperação sem alterar os votos existentes. A publicação da API deve ocorrer antes da atualização do GitHub Pages, porque a nova interface solicita `/api/ballot-challenge` ao enviar votos.
+O segredo `RATE_LIMIT_KEY` é usado somente nos limites de tentativas de recuperação de senha e deve ser uma sequência aleatória longa. A migração `0002_security.sql` permanece imutável para preservar a recuperação de senha e a compatibilidade com o banco existente. Suas tabelas de desafio e seus limites antigos não são consultados ao registrar votos. Publique a API antes da interface para liberar os envios diretos; abas antigas continuam funcionando durante a atualização.
 
 ## Capacidade e tráfego
 
@@ -48,7 +48,7 @@ O workflow `.github/workflows/pages.yml` testa o código e publica `index.html`,
 
 `server.mjs` e os iniciadores do Windows preservam a versão local anterior, que usa SQLite em `.data/votacao.sqlite`. Ela exige o computador ligado e acesso pela mesma rede. O banco local é separado do online: para a votação oficial, compartilhe o link do GitHub Pages e consulte o painel online.
 
-As senhas, votos locais, logs e arquivos de teste em `.data/` e `.qa/` são ignorados pelo Git e não são publicados. Não remova esses arquivos se precisar preservar os registros locais anteriores. O servidor local também exige desafio e limita rodadas por conexão; sua senha continua no banco local, separada da recuperação por e-mail da API online.
+As senhas, votos locais, logs e arquivos de teste em `.data/` e `.qa/` são ignorados pelo Git e não são publicados. Não remova esses arquivos se precisar preservar os registros locais anteriores. O servidor local também aceita rodadas sem desafio, espera ou limite por conexão; sua senha continua no banco local, separada da recuperação por código da API online.
 
 ## Testes
 

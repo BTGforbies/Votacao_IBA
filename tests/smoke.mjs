@@ -74,8 +74,8 @@ const server = createServer(async (req, res) => {
       return;
     }
     if (path === '/api/ballot-challenge') {
-      res.setHeader('Content-Type', 'application/json');
-      res.end(JSON.stringify({ challenge: 'test-challenge', ready_at: Date.now(), expires_at: Date.now() + 900000 }));
+      errors.push('A interface não deve solicitar desafio para votar.');
+      res.writeHead(404).end();
       return;
     }
     if (path === '/api/ballots') {

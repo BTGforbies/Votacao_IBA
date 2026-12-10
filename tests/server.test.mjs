@@ -12,15 +12,11 @@ test('votação interna: gravação, painel protegido, encerramento e persistên
   let app;
   let origin;
   const start = async () => {
-    app = createVotingServer({ dataDirectory: directory, adminPassword: password, challengeDelayMs: 0 });
+    app = createVotingServer({ dataDirectory: directory, adminPassword: password });
     await new Promise((done) => app.server.listen(0, '127.0.0.1', done));
     origin = `http://127.0.0.1:${app.server.address().port}`;
   };
   const call = async (path, payload, cookie, requestOrigin = origin) => {
-    if (path === '/api/ballots' && payload && !payload.p_challenge) {
-      const challengeResponse = await call('/api/ballot-challenge', { p_ballot_id: payload.p_ballot_id }, undefined, requestOrigin);
-      payload = { ...payload, p_challenge: (await challengeResponse.json()).challenge };
-    }
     return fetch(origin + path, {
     method: payload === undefined ? 'GET' : 'POST',
     headers: { ...(payload === undefined ? {} : { 'Content-Type': 'application/json', Origin: requestOrigin }), ...(cookie ? { Cookie: cookie } : {}) },
@@ -88,6 +84,31 @@ test('votação interna: gravação, painel protegido, encerramento e persistên
     assert.equal(restored.closed_at, closed.closed_at);
   } finally {
     if (app) await app.close();
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test('servidor local aceita rodadas consecutivas sem desafio, espera ou Origin', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'iba-unlimited-'));
+  const password = 'test-only-unlimited-password';
+  const app = createVotingServer({ dataDirectory: directory, adminPassword: password });
+  await new Promise((done) => app.server.listen(0, '127.0.0.1', done));
+  const origin = `http://127.0.0.1:${app.server.address().port}`;
+  try {
+    for (let i = 0; i < 40; i++) {
+      const response = await fetch(origin + '/api/ballots', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ p_ballot_id: randomUUID(), p_election_id: 'iba-melhores-do-ano-2026', p_choices: [0,1,2,3,0,1,2,3,0] }) });
+      assert.equal(response.status, 201);
+      await response.json();
+    }
+    const challenge = await fetch(origin + '/api/ballot-challenge', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ p_ballot_id: randomUUID() }) });
+    assert.ok((await challenge.json()).ready_at <= Date.now());
+    const login = await fetch(origin + '/api/admin/login', { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: origin }, body: JSON.stringify({ username: 'admin', password }) });
+    const cookie = login.headers.get('set-cookie').split(';')[0];
+    const dashboard = await (await fetch(origin + '/api/admin/dashboard', { headers: { Cookie: cookie } })).json();
+    assert.equal(dashboard.total_ballots, 40);
+    for (let category = 0; category < 9; category++) assert.equal(dashboard.results.filter((row) => row.category_index === category).reduce((sum, row) => sum + row.votes, 0), 40);
+  } finally {
+    await app.close();
     await rm(directory, { recursive: true, force: true });
   }
 });
